@@ -10,6 +10,10 @@
     "prettier:format": "prettier -w .",
     "prettier:check": "prettier -c .",
     "python:format": "uv format",
-    "python:check": "uv check"
+    "python:check": "uv check",
+    "codesearch:init": "codesearch init",
+    "codesearch:serve": "codesearch serve",
+    "codesearch:status": "codesearch status",
+    "codesearch:sync": "codesearch sync"
   }
 }

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "codesearch": {
+      "command": "npm",
+      "args": ["run", "codesearch:serve"]
+    }
+  }
+}

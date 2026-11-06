@@ -1,0 +1,8 @@
+npm install
+uv sync
+
+if [ ! -d .codesearch ]; then
+    npm run codesearch:init
+fi
+
+npm run codesearch:sync
