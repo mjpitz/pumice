@@ -1,0 +1,15 @@
+{
+  "private": true,
+  "name": "@mjpitz/pumice",
+  "devDependencies": {
+    "husky": "^9.1.7",
+    "prettier": "^3.9.10"
+  },
+  "scripts": {
+    "prepare": "husky",
+    "prettier:format": "prettier -w .",
+    "prettier:check": "prettier -c .",
+    "python:format": "uv format",
+    "python:check": "uv check"
+  }
+}

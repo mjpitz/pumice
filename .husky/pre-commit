@@ -1,0 +1,11 @@
+if [ ! -d node_modules ]; then
+    npm install
+fi
+
+npm run prettier:check
+
+if [ ! -d .venv ]; then
+    uv sync
+fi
+
+npm run python:check
