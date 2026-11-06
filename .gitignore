@@ -1,5 +1,10 @@
 .codesearch/
+.pytest_cache/
 .ruff_cache/
 .venv/
-node_modules/
 __pycache__/
+checkpoints/
+dist/
+node_modules/
+wandb/
+*.egg-info/
