@@ -1,8 +1,8 @@
-npm install
+pnpm install
 uv sync
 
 if [ ! -d .codesearch ]; then
-    npm run codesearch:init
+    pnpm codesearch:init
 fi
 
-npm run codesearch:sync
+pnpm codesearch:sync

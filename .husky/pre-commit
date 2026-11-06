@@ -1,11 +1,11 @@
 if [ ! -d node_modules ]; then
-    npm install
+    pnpm install
 fi
 
-npm run prettier:check
+pnpm prettier:check
 
 if [ ! -d .venv ]; then
     uv sync
 fi
 
-npm run python:check
+pnpm python:check
