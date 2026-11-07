@@ -234,7 +234,7 @@ class _PreemptFlag:
 # training loop
 
 
-def train(cfg: TrainConfig, data_iterator, data_stream=None) -> None:
+def train(cfg: TrainConfig, data_iterator, data_stream=None, remote_sync=None) -> None:
     """Run the pretraining loop.
 
     `data_iterator` yields dicts with key "input_ids" shaped [micro_batch, seq_len].
@@ -265,7 +265,7 @@ def train(cfg: TrainConfig, data_iterator, data_stream=None) -> None:
 
     optimizer = make_optimizer(model, lr=cfg.lr, weight_decay=cfg.weight_decay)
     scheduler = make_scheduler(optimizer, cfg.warmup_steps, cfg.total_steps)
-    cp = CheckpointManager(cfg.checkpoint_dir)
+    cp = CheckpointManager(cfg.checkpoint_dir, remote_sync=remote_sync)
 
     start_step = cp.resume_latest(model, optimizer, scheduler, data_stream=data_stream)
 
@@ -431,6 +431,11 @@ def main() -> None:
         action="store_true",
         help="use random tokens instead of real data (for smoke runs)",
     )
+    parser.add_argument(
+        "--remote",
+        default=None,
+        help="remote offload URI, e.g. s3://bucket/prefix or hf://user/repo",
+    )
     args = parser.parse_args()
 
     cfg = TrainConfig(
@@ -465,7 +470,13 @@ def main() -> None:
             )
         data = iter(DataLoader(data_stream, batch_size=cfg.micro_batch_size))
 
-    train(cfg, data, data_stream=data_stream)
+    remote_sync = None
+    if args.remote:
+        from pumice.sync import sync_from_uri
+
+        remote_sync = sync_from_uri(args.remote)
+
+    train(cfg, data, data_stream=data_stream, remote_sync=remote_sync)
 
 
 if __name__ == "__main__":

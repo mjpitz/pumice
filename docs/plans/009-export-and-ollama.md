@@ -12,14 +12,19 @@ installed llama.cpp toolchain.
 
 - [src/pumice/export.py](../../src/pumice/export.py) —
   `export_pretrained(size, checkpoint_dir, output_dir, include_tokenizer=True)` loads the latest
-  training checkpoint, instantiates `Gemma4ForCausalLM` from the preset config, calls
-  `model.save_pretrained(output)`, and (by default) also writes the Gemma 4 tokenizer files via
-  `load_tokenizer().save_pretrained(...)`. Returns the path. CLI:
-  `pumice export --size 1.7B --checkpoint-dir ./checkpoints --output-dir ./pretrained`.
-- `pumice export` subcommand wired in [src/pumice/\_\_init\_\_.py](../../src/pumice/__init__.py).
-- [tests/test_export.py](../../tests/test_export.py) — two tests, including a full round-trip: save
-  a tiny checkpoint, export, then `Gemma4ForCausalLM.from_pretrained(output_dir)` and verify the
-  embedding weights match the original + tied `lm_head` alias survives.
+  training checkpoint, instantiates `Gemma4ForCausalLM`, saves HF format + Gemma 4 tokenizer files.
+- [src/pumice/gguf_setup.py](../../src/pumice/gguf_setup.py) — `pumice gguf-setup` clones and builds
+  llama.cpp at a pinned version. Idempotent; honours `--cuda` for GPU builds.
+- [src/pumice/gguf.py](../../src/pumice/gguf.py) — `pumice gguf` runs `convert_hf_to_gguf.py` and
+  (optionally) `llama-quantize` in a single command, using the llama.cpp install discovered via
+  `--llamacpp` or `LLAMACPP_HOME`.
+- [src/pumice/ollama.py](../../src/pumice/ollama.py) — `pumice ollama` writes a Modelfile and shells
+  `ollama create`. Handles num_ctx, template escaping, and arbitrary extra parameters.
+- [tests/test_export.py](../../tests/test_export.py),
+  [tests/test_gguf.py](../../tests/test_gguf.py),
+  [tests/test_gguf_setup.py](../../tests/test_gguf_setup.py),
+  [tests/test_ollama.py](../../tests/test_ollama.py) — round-trip export test + command-shape tests
+  (mocked subprocess) for the three new modules.
 
 ## Resolved findings (from implementation)
 
@@ -44,7 +49,10 @@ installed llama.cpp toolchain.
   random weights to Ollama would be worse than silent, since quantization + GGUF would still produce
   a working-looking file.
 
-## llama.cpp → GGUF → Ollama runbook (operational, not executed here)
+## llama.cpp → GGUF → Ollama runbook
+
+The six-shell-command sequence collapsed into three `pumice` subcommands. Each shells out to the
+right underlying binary; nothing new has to live in the operator's muscle memory.
 
 ```bash
 # 1. Produce the HF-format pretrained/ directory from the latest training checkpoint.
@@ -53,41 +61,30 @@ pumice export \
   --checkpoint-dir /mnt/nvme/checkpoints \
   --output-dir /mnt/nvme/pretrained
 
-# 2. Clone llama.cpp at the first release with Gemma 4 MoE support. Pin the tag —
-#    master can and will break the converter without notice.
-git clone --depth 1 --branch b8637 https://github.com/ggml-org/llama.cpp /opt/llama.cpp
-cd /opt/llama.cpp
-make -j GGML_CUDA=1    # drop GGML_CUDA for CPU-only conversion
-pip install -r requirements.txt
+# 2. Install llama.cpp (pinned to a Gemma-4-MoE-capable release). Idempotent — skips if
+#    already present. Drop --cuda for CPU-only.
+pumice gguf-setup --prefix /opt/llama.cpp --pin b8637 --cuda
 
-# 3. HF → BF16 GGUF. The converter reads config.json, dispatches on `model_type == "gemma4"`,
-#    and should Just Work since our preset builds a stock Gemma4TextConfig. If it
-#    doesn't, the diff is almost certainly in a config field name — not in the model shape.
-python convert_hf_to_gguf.py /mnt/nvme/pretrained \
-  --outfile /tmp/pumice-1.7b-bf16.gguf \
-  --outtype bf16
+# 3. Convert + Q4_K_M quantize in one command (intermediate BF16 GGUF is cleaned up).
+LLAMACPP_HOME=/opt/llama.cpp pumice gguf \
+  --input /mnt/nvme/pretrained \
+  --output /tmp/pumice-1.7b-q4_k_m.gguf \
+  --quantize Q4_K_M
 
-# 4. Q4_K_M quantisation — the standard edge-deployment format for Ollama.
-./build/bin/llama-quantize \
-  /tmp/pumice-1.7b-bf16.gguf \
-  /tmp/pumice-1.7b-q4_k_m.gguf \
-  Q4_K_M
-
-# 5. Smoke-test the GGUF directly (no Ollama in the loop).
-./build/bin/llama-cli \
+# 4. (Optional) Smoke-test the GGUF directly before involving Ollama.
+/opt/llama.cpp/build/bin/llama-cli \
   -m /tmp/pumice-1.7b-q4_k_m.gguf \
   -p "The capital of France is" \
   -n 20
 
-# 6. Side-load into Ollama.
-cat > /tmp/Modelfile <<'EOF'
-FROM /tmp/pumice-1.7b-q4_k_m.gguf
-PARAMETER num_ctx 32768
-TEMPLATE "{{ .Prompt }}"
-EOF
-ollama create pumice-1.7b -f /tmp/Modelfile
+# 5. Side-load into Ollama.
+pumice ollama --gguf /tmp/pumice-1.7b-q4_k_m.gguf --name pumice-1.7b --ctx 32768
 ollama run pumice-1.7b
 ```
+
+The llama.cpp smoke (step 4) stays as a raw binary call because it's a throwaway sanity-check — no
+need for a wrapper. Everything else is a `pumice` subcommand that can be scripted, re-run, and
+reasoned about like any other command in the toolchain.
 
 ## Known unknowns (open until first real run)
 
@@ -122,13 +119,14 @@ ollama run pumice-1.7b
 
 ## Success criteria
 
-- `uv run pytest tests/test_export.py` — two tests pass.
+- `uv run pytest tests/test_export.py tests/test_gguf.py tests/test_gguf_setup.py tests/test_ollama.py`
+  — all tests pass.
 - `pumice export --size tiny --checkpoint-dir <ckpt> --output-dir <out>` on a locally-saved tiny
   checkpoint produces `config.json`, `model.safetensors`, `generation_config.json` (and tokenizer
   files unless `--skip-tokenizer`) that re-load via `from_pretrained`.
-- End-to-end on a real checkpoint: all six runbook commands succeed; `ollama run pumice-1.7b`
-  generates coherent text on a trivial prompt. **To be executed once plan 008 produces a real
-  checkpoint.**
+- End-to-end on a real checkpoint: `pumice export` → `pumice gguf-setup` → `pumice gguf` →
+  `pumice ollama` chain succeeds; `ollama run pumice-1.7b` generates coherent text on a trivial
+  prompt. **To be executed once plan 008 produces a real checkpoint.**
 
 ## Out of scope
 

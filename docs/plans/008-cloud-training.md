@@ -22,8 +22,10 @@ Everything implementable without spending money is now in the codebase and teste
   `tests/test_distributed.py::test_sigterm_saves_checkpoint_and_exits_cleanly`.
 - **Remote-offload interface** in [src/pumice/checkpoint.py](../../src/pumice/checkpoint.py).
   `CheckpointManager` grew an optional `remote_sync: Callable[[Path, int], None]` arg;
-  `LocalMirrorSync(target_dir)` is a drop-in for testing. A real S3/R2/HF backend only has to
-  implement the same callable signature — see "Remote offload for real" below.
+  `LocalMirrorSync(target_dir)` is a drop-in for testing. Two production backends live in
+  [src/pumice/sync.py](../../src/pumice/sync.py): `S3Sync(bucket, prefix)` (shells `aws s3 sync`)
+  and `HfHubSync(repo_id)` (uses `huggingface_hub`). Both are wired through
+  `pumice train --remote <URI>` — see runbook below.
 - **Budget estimator** in [src/pumice/estimate.py](../../src/pumice/estimate.py). Pure math;
   `pumice estimate --tokens 10e9 --tps 5000 --rate 18.0` reports hours, cost, $/1B tokens with a 30%
   overhead factor.
@@ -84,6 +86,7 @@ uv run pumice estimate --tokens 10e9 --tps <X> --rate <HOURLY_RATE_USD>
 ```bash
 # Single-node, 8 GPUs, nccl backend. torchrun handles process spawn + rank
 # assignment. No MASTER_ADDR/MASTER_PORT needed on Linux with --standalone.
+# --remote s3://... (or hf://...) wires remote offload in one flag.
 torchrun \
   --nproc_per_node=8 \
   --standalone \
@@ -98,44 +101,32 @@ torchrun \
   --log-every 10 \
   --save-every 500 \
   --checkpoint-dir /mnt/nvme/checkpoints \
+  --remote s3://my-bucket/pumice/checkpoints \
   2>&1 | tee train.log
 ```
 
 Global batch = `nproc * batch * accum * seq` = `8 * 4 * 4 * 4096` = **524k tokens/step**. 20 000
 steps × 524k = **~10.5B tokens**, matching the budget target.
 
-## Remote offload for real
+## Remote offload
 
-The `remote_sync` interface accepts any `(local_dir, step) → None` callable. Two production
-patterns:
+```bash
+# S3 / R2 / any S3-compatible store (requires `aws` in PATH + creds):
+pumice train ... --remote s3://my-bucket/pumice/checkpoints
 
-```python
-# S3 / R2 via AWS CLI (simplest, no new Python deps):
-import subprocess
-def s3_sync(local_dir, step):
-    subprocess.run(
-        ["aws", "s3", "sync", str(local_dir), f"s3://my-bucket/pumice/{local_dir.name}/"],
-        check=True,
-    )
-cp = CheckpointManager("/mnt/nvme/checkpoints", remote_sync=s3_sync)
-
-# HuggingFace Hub (uses huggingface_hub):
-from huggingface_hub import HfApi
-api = HfApi()
-def hf_sync(local_dir, step):
-    api.upload_folder(
-        folder_path=str(local_dir),
-        path_in_repo=f"pumice/{local_dir.name}",
-        repo_id="mjpitz/pumice-checkpoints",
-        repo_type="model",
-    )
-cp = CheckpointManager("/mnt/nvme/checkpoints", remote_sync=hf_sync)
+# HuggingFace Hub (requires HF_TOKEN with write access):
+pumice train ... --remote hf://mjpitz/pumice-checkpoints
 ```
 
-For a 1.7B BF16 checkpoint (~3.4 GB weights + ~7 GB optimizer state ≈ 10 GB total), an upload at 1
-Gbps takes ~80 seconds — longer than RunPod's 30 s SIGTERM grace window. For spot instances, do the
-remote sync asynchronously in a background thread so local save completes fast enough to exit
-cleanly.
+`--remote` calls `pumice.sync.sync_from_uri(URI)` to pick a backend
+([src/pumice/sync.py](../../src/pumice/sync.py)) and wires it into `CheckpointManager.remote_sync`.
+Each local save triggers an upload after the atomic rename lands.
+
+**Preemption timing concern.** For a 1.7B BF16 checkpoint (~3.4 GB weights + ~7 GB optimizer state ≈
+10 GB total), an upload at 1 Gbps takes ~80 seconds — longer than RunPod's 30 s SIGTERM grace
+window. The current implementation runs the sync inline, which risks losing an in-flight upload on
+preemption. If this becomes a problem, wrap the sync callable in a background thread; the local save
+(and therefore the preempt-safe exit) completes immediately regardless.
 
 ## Known unknowns (open questions for the pilot)
 
