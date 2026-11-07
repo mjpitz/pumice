@@ -74,11 +74,25 @@ def test_tokenizer_loads_and_roundtrips():
     tok = load_tokenizer()
     text = "The quick brown fox — Жэньшэнь — 日本語 — 🎯"
     ids = tok.encode(text)
-    decoded = tok.decode(ids)
-    assert decoded.strip() == text  # byte-fallback preserves non-Latin + emoji
+    # encode() prepends <bos> by default; skip_special_tokens strips it on decode.
+    decoded = tok.decode(ids, skip_special_tokens=True)
+    assert decoded == text, f"round-trip mismatch: {decoded!r} != {text!r}"
     assert len(ids) > 0
-    assert tok.vocab_size == 262144  # matches Gemma4TextConfig default
+    assert tok.vocab_size == 262144
 ```
+
+## Resolved findings (from implementation)
+
+- **`google/gemma-4-E2B` tokenizer is NOT gated.** Downloads without HF auth (unauthenticated
+  warning only). First run fetches ~2–5 MB; subsequent runs hit the HF cache in
+  `~/.cache/huggingface/`.
+- **`encode()` prepends `<bos>` by default.** The plan's draft assertion `decoded.strip() == text`
+  would fail; the real assertion uses `decode(ids, skip_special_tokens=True)`.
+- **Special token set is multimodal.** Besides the four core tokens (`<bos>`, `<eos>`, `<pad>`,
+  `<unk>`), the tokenizer ships with audio/image/tool-call/think markers for Gemma 4's full modality
+  surface. Our text-only pretrain won't emit them, but they're present in the vocab — harmless.
+- **Test cost at CI:** ~5s cold, <1s warm cache. Not marked `slow` — considered acceptable for a
+  pretraining project.
 
 ## Out of scope
 
