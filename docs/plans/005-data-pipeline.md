@@ -21,7 +21,7 @@ membership check).
 **Decision: use `HuggingFaceFW/fineweb-edu` as the default corpus.** Rationale:
 
 - 1.3T tokens is >130× the proposal's 10B-token training budget — plenty of headroom even for the
-  32B-total preset at 3B active params (~60B Chinchilla-optimal tokens).
+  32b-total preset at 3B active params (~60B Chinchilla-optimal tokens).
 - Quality-filtered for educational content — the standard choice for small-MoE pretrains in 2026.
 - Zero-tooling swap-out: `HuggingFaceFW/fineweb` (15T tokens, raw) is one string change via the
   `dataset_repo` argument if we outgrow it or want broader register coverage.

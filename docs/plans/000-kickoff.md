@@ -4,7 +4,7 @@
 
 [docs/designs/001-proposal.md](../designs/001-proposal.md) and
 [docs/designs/002-training.md](../designs/002-training.md) lay out a custom-architecture LLM
-pre-training project: a ~1.7B-param MoE with Gemma-style embedding scaling, 16:1 GQA, 64k context,
+pre-training project: a ~2b-param MoE with Gemma-style embedding scaling, 16:1 GQA, 64k context,
 streamed from `ibm-granite/GneissWeb`, with the final artifact exported to GGUF for Ollama.
 
 The repo is currently empty scaffolding (one stub `__init__.py`, uv-managed, husky pre-commit).
@@ -14,8 +14,8 @@ Reviewing the two design docs against the current upstream landscape surfaces fo
 reshape the approach:
 
 1. **Three different model specs across the docs** (dense 3B/8B in 001 body, dense + bolted-on MoE
-   in the 001 addendum, 1.5B MoE in 002). Resolved: **start at ~1.7B MoE, structure for easy scale
-   to 16B/32B equivalents.**
+   in the 001 addendum, 1.5B MoE in 002). Resolved: **start at ~2b MoE, structure for easy scale to
+   16b/32b equivalents.**
 2. **`head_dim` contradiction** — [001:49](../designs/001-proposal.md#L49) implies 96
    (hidden_size/num_heads), while the Gemma addendum at [001:452](../designs/001-proposal.md#L452)
    specifies 256. The code in `GroupedQueryAttention` hard-codes the former, violating the latter.
@@ -35,7 +35,7 @@ Gemma 4 was released April 2026 with a native MoE variant (`google/gemma-4-26B-A
 already support it end-to-end — including conversion to GGUF for Ollama.
 
 **The strategic shift: stop designing a custom architecture. Instantiate `Gemma4ForCausalLM` with a
-`Gemma4TextConfig` whose MoE fields are parameterized down to a ~1.7B shape, and scale up to the
+`Gemma4TextConfig` whose MoE fields are parameterized down to a ~2b shape, and scale up to the
 26B-A4B shape by swapping config values.** This resolves every one of the four blockers above in a
 single move:
 
@@ -43,7 +43,7 @@ single move:
 - Embed scaling, PLE, sliding-window interleave, p-RoPE on global layers, unified KV, logit
   soft-cap, top-k routing, load-balancing loss — all implemented upstream.
 - GGUF conversion is a single command, no custom converter.
-- Scale to 16B/32B-equivalent shapes by changing `num_hidden_layers`, `hidden_size`, `num_experts`,
+- Scale to 16b/32b-equivalent shapes by changing `num_hidden_layers`, `hidden_size`, `num_experts`,
   `moe_intermediate_size` — not by rewriting modules.
 
 The training/budget/checkpoint/export flow from [002](../designs/002-training.md) carries over
@@ -65,7 +65,7 @@ bundle. 005–009 are deferred follow-ups, pre-specified so the scope is visible
 A set of `docs/plans/00X-*.md` design docs in the repo plus a minimal working project scaffold such
 that:
 
-- `uv run python -m pumice.profile` instantiates a ~1.7B Gemma 4 MoE config, runs a forward+backward
+- `uv run python -m pumice.profile` instantiates a ~2b Gemma 4 MoE config, runs a forward+backward
   pass on a synthetic batch, prints param counts (total + active), peak memory, and per-step wall
   time on local hardware.
 - The repo has a working lint/format/test pipeline.
@@ -116,7 +116,7 @@ Scope: make `uv sync` + pre-commit work end-to-end before any model code.
 **`docs/plans/002-model-config.md` — Parameterized Gemma 4 MoE config builder**
 
 Scope: produce a `src/pumice/config.py` with a `build_config(size: str) -> Gemma4TextConfig` helper
-that emits validated configs for "1.7B", "16B", "32B" presets.
+that emits validated configs for "2b", "16b", "32b" presets.
 
 - Document the knobs that change with scale: `hidden_size`, `num_hidden_layers`,
   `intermediate_size`, `moe_intermediate_size`, `num_experts`, `num_experts_per_tok`,
@@ -125,10 +125,10 @@ that emits validated configs for "1.7B", "16B", "32B" presets.
   4 tokenizer — see 003), `rms_norm_eps=1e-6`, `hidden_activation='gelu_pytorch_tanh'`,
   `attention_bias=False`, `sliding_window=1024`, `max_position_embeddings` (pick 32k for v0, 256k
   for 26B).
-- Target 1.7B config: back-solve `num_experts`, `num_experts_per_tok`, `hidden_size`,
-  `num_hidden_layers` to land near 1.7B total / ~560M active. Likely something like
-  `num_experts=16`, `top_k=2`, `num_hidden_layers=16`, `hidden_size=1536` — exact numbers to be
-  fixed in the plan doc after a quick param-count script.
+- Target 2b config: back-solve `num_experts`, `num_experts_per_tok`, `hidden_size`,
+  `num_hidden_layers` to land near 2b total / ~560M active. Likely something like `num_experts=16`,
+  `top_k=2`, `num_hidden_layers=16`, `hidden_size=1536` — exact numbers to be fixed in the plan doc
+  after a quick param-count script.
 - Include a `pytest` unit that asserts the computed param count is within 10% of target for each
   preset.
 
@@ -152,7 +152,7 @@ Scope: decide whether to reuse Gemma 4's SentencePiece tokenizer or train a cust
 Scope: `src/pumice/profile.py` runs end-to-end locally and proves the config instantiates and
 backprops. No cloud spend. No real data.
 
-- Load the 1.7B config from `pumice.config`, instantiate `Gemma4ForCausalLM(config)` on CPU or
+- Load the 2b config from `pumice.config`, instantiate `Gemma4ForCausalLM(config)` on CPU or
   MPS/CUDA depending on availability.
 - Generate a random `input_ids` batch of shape `(2, 512)`.
 - Run forward, compute cross-entropy loss against shifted labels, backprop, step a dummy optimizer.
@@ -222,9 +222,9 @@ After executing the kickoff bundle (plans 001–004):
 6. `docs/plans/` contains ten plan docs (000 kickoff + 001–009); the first four implementation plans
    are detailed enough to execute, the last five contain scope + success criteria + known-unknowns.
 
-If step 5 fails because the 1.7B config is too big to backward on local hardware, the tiny config
+If step 5 fails because the 2b config is too big to backward on local hardware, the tiny config
 exercised by step 4 is sufficient to call the kickoff done — it proves the arch instantiates and
-trains. The real 1.7B profiler run happens on the first cloud instance.
+trains. The real 2b profiler run happens on the first cloud instance.
 
 ### Explicitly out of scope for kickoff
 

@@ -57,6 +57,6 @@ rm -rf .tmp
 ## What next
 
 - **A real model** (coherent text, proper training): follow [WALKTHROUGH.md](WALKTHROUGH.md). Same
-  commands, different scale: `--size 1.7B` on 8×H100, 10B tokens of FineWeb-Edu, ~$80–150 on RunPod.
+  commands, different scale: `--size 2b` on 8×H100, 10B tokens of FineWeb-Edu, ~$80–150 on RunPod.
 - **Hacking on pumice itself:** [DEVELOPMENT.md](DEVELOPMENT.md).
 - **Why we chose this architecture:** [docs/plans/000-kickoff.md](docs/plans/000-kickoff.md).

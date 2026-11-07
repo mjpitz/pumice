@@ -3,7 +3,7 @@ from pathlib import Path
 from transformers import Gemma4ForCausalLM
 
 from pumice.checkpoint import CheckpointManager
-from pumice.config import build_config, load_tokenizer
+from pumice.config import SIZES, build_config, load_tokenizer
 
 
 def export_pretrained(
@@ -44,7 +44,7 @@ def main() -> None:
     import argparse
 
     parser = argparse.ArgumentParser(prog="pumice.export")
-    parser.add_argument("--size", required=True, choices=["tiny", "1.7B", "16B", "32B"])
+    parser.add_argument("--size", required=True, choices=list(SIZES))
     parser.add_argument("--checkpoint-dir", required=True)
     parser.add_argument("--output-dir", required=True)
     parser.add_argument(

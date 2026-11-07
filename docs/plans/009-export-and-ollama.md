@@ -42,7 +42,7 @@ installed llama.cpp toolchain.
   `tokenizer_config.json`, `special_tokens_map.json`, and (for Gemma 4) `tokenizer.model`
   (SentencePiece).
 - **Sharding threshold.** `save_pretrained` auto-shards models above its default threshold. For the
-  1.7B preset the shard count will be 1; for 32B it will be several. `from_pretrained` handles
+  2b preset the shard count will be 1; for 32b it will be several. `from_pretrained` handles
   sharding transparently; `convert_hf_to_gguf.py` also handles sharded inputs.
 - **Resume from untrained weights is still an error** — `export_pretrained` raises
   `RuntimeError: no checkpoint found` if the checkpoint dir is empty. This is intentional: exporting
@@ -57,7 +57,7 @@ right underlying binary; nothing new has to live in the operator's muscle memory
 ```bash
 # 1. Produce the HF-format pretrained/ directory from the latest training checkpoint.
 pumice export \
-  --size 1.7B \
+  --size 2b \
   --checkpoint-dir /mnt/nvme/checkpoints \
   --output-dir /mnt/nvme/pretrained
 
@@ -100,7 +100,7 @@ reasoned about like any other command in the toolchain.
   base-model generation testing. For instruction / chat use, steal the proper template from the
   official `google/gemma-4-E2B-it` Ollama card. We're training a base model, so this is a
   plan-010-if-we-get-there concern.
-- **Q4_K_M quality on a 1.7B MoE.** 4-bit quantisation of a small MoE can hit expert quality harder
+- **Q4_K_M quality on a 2b MoE.** 4-bit quantisation of a small MoE can hit expert quality harder
   than a dense model of the same active size, because routing decisions use fewer bits per weight.
   If perplexity post-quant degrades sharply, try Q5_K_M or Q6_K instead — same pipeline, different
   quantisation level string.

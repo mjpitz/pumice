@@ -62,7 +62,7 @@ MASTER_ADDR=127.0.0.1 MASTER_PORT=29500 GLOO_SOCKET_IFNAME=lo0 \
 ```
 src/pumice/
 ├── __init__.py       # CLI dispatch (subcommand → module.main)
-├── config.py         # presets (tiny/1.7B/16B/32B), count_params, load_tokenizer
+├── config.py         # presets (tiny/150m/700m/2b/16b/32b), count_params, load_tokenizer
 ├── profile.py        # pumice profile — forward+backward timing
 ├── data.py           # pumice data — FineWeb-Edu stream + pack
 ├── train.py          # pumice train — loop + DDP + SIGTERM + aux loss

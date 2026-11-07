@@ -11,10 +11,9 @@ Produce `src/pumice/config.py` with a single entry point:
 def build_config(size: str) -> Gemma4TextConfig
 ```
 
-that returns a validated `transformers.Gemma4TextConfig` for
-`size in {"tiny", "1.7B", "16B", "32B"}`. The "1.7B" preset is the training target; "32B" tracks the
-published `google/gemma-4-26B-A4B` shape; "tiny" is a 2-layer / 128-hidden config used by the pytest
-smoke test in plan 004.
+that returns a validated `transformers.Gemma4TextConfig` for `size in {"tiny", "2b", "16b", "32b"}`.
+The "2b" preset is the training target; "32b" tracks the published `google/gemma-4-26B-A4B` shape;
+"tiny" is a 2-layer / 128-hidden config used by the pytest smoke test in plan 004.
 
 ## Context
 
@@ -65,8 +64,8 @@ The 26B-A4B variant flips `enable_moe_block=True`, with `num_experts=128`, `top_
 - `hidden_activation = "gelu_pytorch_tanh"`
 - `attention_bias = False`
 - `sliding_window = 1024` (Gemma 4's hybrid attention; local layers window, global layers full)
-- `max_position_embeddings`: 32768 for "1.7B" preset (good enough for pretraining); 131072 for
-  "16B"; 262144 for "32B".
+- `max_position_embeddings`: 32768 for "2b" preset (good enough for pretraining); 131072 for "16b";
+  262144 for "32b".
 
 ## Preset starting points
 
@@ -83,7 +82,7 @@ tiny = dict(
     enable_moe_block=True, max_position_embeddings=1024,
 )
 
-# 1.7B total / ~560M active — training target
+# 2b total / ~560M active — training target
 small = dict(
     hidden_size=1536, num_hidden_layers=16,
     intermediate_size=4096, moe_intermediate_size=4096,
@@ -92,7 +91,7 @@ small = dict(
     enable_moe_block=True, max_position_embeddings=32768,
 )
 
-# 16B-equivalent: active ~3.6B, total ~16B — stretch target
+# 16b-equivalent: active ~3.6B, total ~16b — stretch target
 mid = dict(
     hidden_size=2304, num_hidden_layers=24,
     intermediate_size=6144, moe_intermediate_size=6144,
@@ -101,7 +100,7 @@ mid = dict(
     enable_moe_block=True, max_position_embeddings=65536,
 )
 
-# 32B — tracks google/gemma-4-26B-A4B shape (overshoots on total)
+# 32b — tracks google/gemma-4-26B-A4B shape (overshoots on total)
 large = dict(
     hidden_size=2304, num_hidden_layers=30,
     intermediate_size=9216, moe_intermediate_size=9216,
@@ -123,9 +122,9 @@ from transformers import Gemma4TextConfig
 
 _PRESETS = {
     "tiny": {...},
-    "1.7B": {...},
-    "16B": {...},
-    "32B": {...},
+    "2b": {...},
+    "16b": {...},
+    "32b": {...},
 }
 
 _FIXED = dict(
@@ -152,8 +151,8 @@ def count_params(size: str) -> tuple[int, int]:
 # tests/test_config.py
 
 @pytest.mark.parametrize("size,target_total,target_active", [
-    ("1.7B", 1_700_000_000, 560_000_000),
-    ("32B",  32_000_000_000, 6_800_000_000),
+    ("2b", 1_700_000_000, 560_000_000),
+    ("32b",  32_000_000_000, 6_800_000_000),
 ])
 def test_param_count_within_10pct(size, target_total, target_active):
     total, active = count_params(size)
@@ -172,9 +171,9 @@ def test_param_count_within_10pct(size, target_total, target_active):
   (register a forward hook on `Gemma4TextRouter`) and compute aux loss outside the model if we want
   load balancing.
 - **PLE table shape is
-  `[vocab_size_per_layer_input, hidden_size_per_layer_input × num_hidden_layers]`.** For the 1.7B
+  `[vocab_size_per_layer_input, hidden_size_per_layer_input × num_hidden_layers]`.** For the 2b
   preset with 16 layers and hidden_size_per_layer_input=32, that's 262144 × 32 × 16 = 134M just for
-  PLE. Shrinking `hidden_size_per_layer_input` from the 256 default to 32 is what makes the 1.7B
+  PLE. Shrinking `hidden_size_per_layer_input` from the 256 default to 32 is what makes the 2b
   budget workable. There's also a `model.per_layer_model_projection.weight` of size
   `hidden_size × hidden_size_per_layer_input × num_hidden_layers`.
 - **Last-layer attention constraint.** `Gemma4TextConfig` auto-generates `layer_types` as
@@ -198,11 +197,11 @@ hidden size or shared MLP:
 
 | preset | total | active | ratio |
 | ------ | ----- | ------ | ----- |
-| 1.7B   | 1.69B | 0.56B  | 33%   |
+| 2b     | 1.69B | 0.56B  | 33%   |
 | 12B    | 16.5B | 3.6B   | 22%   |
 | 26B    | 32.3B | 6.8B   | 21%   |
 
-The locked 1.7B preset lands at ~560M active rather than the ~400M the proposal targeted. The
+The locked 2b preset lands at ~560M active rather than the ~400M the proposal targeted. The
 attention + always-on shared MLP + embed + PLE paths consume ~700M of unavoidable always-on compute
 at this scale, so shrinking active further means losing modeling capacity in places that matter more
 than the routed experts. The 26B preset overshoots the published 25.2B figure — the real A4B

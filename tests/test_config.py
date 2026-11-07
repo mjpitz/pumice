@@ -1,6 +1,6 @@
 import pytest
 
-from pumice.config import build_config, count_params
+from pumice.config import SIZES, build_config, count_params
 
 
 def test_build_config_rejects_unknown_size():
@@ -8,7 +8,7 @@ def test_build_config_rejects_unknown_size():
         build_config("bogus")
 
 
-@pytest.mark.parametrize("size", ["tiny", "1.7B", "16B", "32B"])
+@pytest.mark.parametrize("size", list(SIZES))
 def test_build_config_invariants(size):
     config = build_config(size)
     assert config.vocab_size == 262144
@@ -35,9 +35,11 @@ def test_tiny_param_count_is_small():
 @pytest.mark.parametrize(
     "size,low,high",
     [
-        ("1.7B", 1_000_000_000, 2_500_000_000),
-        ("16B", 10_000_000_000, 20_000_000_000),
-        ("32B", 25_000_000_000, 40_000_000_000),
+        ("150m", 100_000_000, 250_000_000),
+        ("700m", 550_000_000, 850_000_000),
+        ("2b", 1_000_000_000, 2_500_000_000),
+        ("16b", 10_000_000_000, 20_000_000_000),
+        ("32b", 25_000_000_000, 40_000_000_000),
     ],
 )
 def test_param_count_in_range(size, low, high):

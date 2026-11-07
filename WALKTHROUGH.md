@@ -7,9 +7,9 @@ model in Ollama.
 This guide is the full version: how to actually pretrain a model worth running. No prior pretraining
 experience assumed; some comfort with Python + the command line is.
 
-**What you'll end up with:** a ~1.7B-parameter Mixture-of-Experts model with the Gemma 4
-architecture, trained on 10B tokens of FineWeb-Edu, quantized to Q4_K_M (~1 GB on disk), running
-locally through Ollama.
+**What you'll end up with:** a ~2b-parameter Mixture-of-Experts model with the Gemma 4 architecture,
+trained on 10B tokens of FineWeb-Edu, quantized to Q4_K_M (~1 GB on disk), running locally through
+Ollama.
 
 **What it costs, end-to-end:** zero dollars to walk through phases 1–3 locally. Phases 4–7 (real
 training) are where you commit money — expect **$80–$500** on a cloud GPU instance depending on
@@ -77,17 +77,17 @@ initialised and the forward pass is sane. That's the whole point of the `tiny` p
 
 ## Phase 2 — Profile the real preset
 
-Goal: see how the actual target shape (1.7B total / ~560M active) behaves on your hardware. Still
-zero cost.
+Goal: see how the actual target shape (2b total / ~560M active) behaves on your hardware. Still zero
+cost.
 
 ```bash
-uv run pumice profile --size 1.7B
+uv run pumice profile --size 2b
 ```
 
 On an M2 Max (32 GB unified memory):
 
 ```
-preset:         1.7B
+preset:         2b
 device / dtype: mps / float32
 total params:   1.688B
 active params:  0.555B
@@ -108,12 +108,12 @@ Three things to notice:
 3. **If this OOMs on your machine**, that's fine — the only thing you need to verify locally is
    `pumice profile --size tiny`. Skip ahead.
 
-If you want to see the shape budget for all four presets:
+If you want to see the shape budget for every preset:
 
 ```bash
 uv run python -c "
-from pumice.config import count_params
-for s in ['tiny', '1.7B', '16B', '32B']:
+from pumice.config import SIZES, count_params
+for s in SIZES:
     t, a = count_params(s)
     print(f'{s:5s}  total={t/1e9:.2f}B  active={a/1e9:.2f}B')
 "
@@ -189,7 +189,7 @@ pumice, and run the profile:
 
 ```bash
 uv sync
-uv run pumice profile --size 1.7B --batch 2 --seq 512
+uv run pumice profile --size 2b --batch 2 --seq 512
 ```
 
 Note the `tokens/sec` number — call it X. On an 8×H100 BF16 node, expect **5 000–15 000**. If you
@@ -227,7 +227,7 @@ torchrun \
   --nproc_per_node=8 \
   --standalone \
   -m pumice.train \
-  --size 1.7B \
+  --size 2b \
   --total-steps 20000 \
   --batch 4 \
   --accum 4 \
@@ -273,7 +273,7 @@ Once training finishes (or you want to export a mid-run checkpoint), convert to 
 
 ```bash
 pumice export \
-  --size 1.7B \
+  --size 2b \
   --checkpoint-dir /mnt/nvme/checkpoints \
   --output-dir /mnt/nvme/pretrained
 ```
@@ -367,17 +367,25 @@ pumice data --dataset HuggingFaceFW/fineweb --max-blocks 8  # test raw FineWeb s
 
 ### Scale up or down
 
-The preset system in [src/pumice/config.py](src/pumice/config.py) defines four shapes:
+The preset system in [src/pumice/config.py](src/pumice/config.py) defines six shapes:
 
-| preset | total | active | notes                                |
-| ------ | ----- | ------ | ------------------------------------ |
-| `tiny` | 53M   | 52M    | CI smoke, not a real model           |
-| `1.7B` | 1.69B | 0.56B  | the recommended v0 target            |
-| `16B`  | 16.5B | 3.6B   | stretch target; add nodes            |
-| `32B`  | 32.3B | 6.8B   | matches google/gemma-4-26B-A4B shape |
+| preset | total | active | ratio | notes                                                |
+| ------ | ----- | ------ | ----- | ---------------------------------------------------- |
+| `tiny` | 53M   | 52M    | 99%   | CI smoke, not a real model                           |
+| `150m` | 162M  | 138M   | 85%   | few-hour local iteration; embedding-floor-limited    |
+| `700m` | 665M  | 240M   | 36%   | overnight-on-a-laptop; matches 2b's sparsity profile |
+| `2b`   | 1.69B | 0.56B  | 33%   | the recommended v0 cloud target                      |
+| `16b`  | 16.5B | 3.6B   | 22%   | stretch target; add nodes                            |
+| `32b`  | 32.3B | 6.8B   | 21%   | matches google/gemma-4-26B-A4B shape                 |
 
-All four produce valid Gemma 4 configs; 16B and 32B just need more VRAM. The 32B preset needs FSDP
-or ZeRO-3 to fit on a single node — that's a plan 008 extension, not yet in the repo.
+All six produce valid Gemma 4 configs. `150m` and `700m` are the realistic local-training targets on
+a laptop; `2b` needs a real GPU; `16b` and `32b` need multi-GPU VRAM. The `32b` preset needs FSDP or
+ZeRO-3 to fit on a single node — that's a plan 008 extension, not yet in the repo.
+
+**Why `150m`'s active ratio is high** (and can't be lowered): embeddings are counted as active
+params in Mixtral-style accounting, and the Gemma 4 vocab of 262k × hidden_size means the embedding
+table is ~50M params even at hidden=192 (the minimum reasonable size). That alone is 30% of a
+150m-total budget. `700m` is the smallest preset where the ratio escapes the embedding floor.
 
 ### Write to the HuggingFace Hub instead of S3
 
@@ -400,7 +408,7 @@ it's a day of extra tokenizer-training time and requires adjusting `vocab_size` 
 
 ## Troubleshooting
 
-**`pumice profile --size 1.7B` OOMs on my machine.** Expected. The 1.7B preset at fp32 needs ~16 GB
+**`pumice profile --size 2b` OOMs on my machine.** Expected. The 2b preset at fp32 needs ~16 GB
 free. Use `--size tiny` for local verification; the real preset runs on your cloud GPU.
 
 **`Last layer must use full_attention` warning.** Cosmetic. Gemma 4 auto-fixes the attention

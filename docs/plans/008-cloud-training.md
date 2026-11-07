@@ -64,12 +64,12 @@ Before provisioning the long training job, run the pilot to turn the theoretical
 measured one.
 
 ```bash
-# 1. Pilot the 1.7B profile on the chosen cloud instance.
+# 1. Pilot the 2b profile on the chosen cloud instance.
 #    (This should take 2-3 minutes and cost single-digit dollars.)
-uv run pumice profile --size 1.7B --batch 2 --seq 512
+uv run pumice profile --size 2b --batch 2 --seq 512
 
 # 2. From the profile report, read `tokens/sec` (call it X).
-#    On an 8×H100 BF16 node, expect roughly 5000-15000 tok/s for a 1.7B MoE
+#    On an 8×H100 BF16 node, expect roughly 5000-15000 tok/s for a 2b MoE
 #    in pure PyTorch (no FlashAttention). CUDA Graphs or torch.compile would
 #    push that higher but are out of scope for v0.
 
@@ -91,7 +91,7 @@ torchrun \
   --nproc_per_node=8 \
   --standalone \
   -m pumice.train \
-  --size 1.7B \
+  --size 2b \
   --total-steps 20000 \
   --batch 4 \
   --accum 4 \
@@ -122,7 +122,7 @@ pumice train ... --remote hf://mjpitz/pumice-checkpoints
 ([src/pumice/sync.py](../../src/pumice/sync.py)) and wires it into `CheckpointManager.remote_sync`.
 Each local save triggers an upload after the atomic rename lands.
 
-**Preemption timing concern.** For a 1.7B BF16 checkpoint (~3.4 GB weights + ~7 GB optimizer state ≈
+**Preemption timing concern.** For a 2b BF16 checkpoint (~3.4 GB weights + ~7 GB optimizer state ≈
 10 GB total), an upload at 1 Gbps takes ~80 seconds — longer than RunPod's 30 s SIGTERM grace
 window. The current implementation runs the sync inline, which risks losing an in-flight upload on
 preemption. If this becomes a problem, wrap the sync callable in a background thread; the local save
@@ -131,8 +131,8 @@ preemption. If this becomes a problem, wrap the sync callable in a background th
 ## Known unknowns (open questions for the pilot)
 
 - **Real throughput on this custom-shape Gemma 4 MoE.** Published numbers are for shipped
-  checkpoints; a 1.7B shape with 32 experts, top-2 may be faster or slower per token. The budget
-  gate measures this before committing.
+  checkpoints; a 2b shape with 32 experts, top-2 may be faster or slower per token. The budget gate
+  measures this before committing.
 - **Expert load balance.** `aux_loss` sits at `top_k=2` under uniform routing at init (plan 007 live
   smoke). If it drifts up toward `num_experts=32` during training, experts are collapsing — raise
   `aux_loss_coef` from 0.01 to 0.05 or higher. If it stays flat near 2 and main loss learns, routing
@@ -143,10 +143,10 @@ preemption. If this becomes a problem, wrap the sync callable in a background th
 
 ## Deferred — add when actually needed
 
-- **Multi-node training.** Single 8×H100 node suffices for 1.7B at 10B tokens.
-- **FSDP / ZeRO-3 sharded model.** Not needed until we push past the 32B total preset.
+- **Multi-node training.** Single 8×H100 node suffices for 2b at 10B tokens.
+- **FSDP / ZeRO-3 sharded model.** Not needed until we push past the 32b total preset.
 - **Gradient checkpointing.** Enable only if activation memory becomes a constraint — not expected
-  at 4096 seq × 1.7B on H100 80GB.
+  at 4096 seq × 2b on H100 80GB.
 - **wandb / tensorboard.** Stdout + `tee train.log` is enough for v0; add a ~20-LOC logger swap when
   a real dashboard matters.
 - **Perplexity eval loop.** Held-out slice of FineWeb-Edu + periodic eval. Sketch:

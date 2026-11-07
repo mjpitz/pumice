@@ -15,7 +15,7 @@ from transformers import Gemma4ForCausalLM
 from transformers.models.gemma4.modeling_gemma4 import Gemma4TextRouter
 
 from pumice.checkpoint import CheckpointManager
-from pumice.config import build_config
+from pumice.config import SIZES, build_config
 
 # ---------------------------------------------------------------------------
 # distributed
@@ -195,7 +195,7 @@ class AuxLossCollector:
 
 @dataclass
 class TrainConfig:
-    size: str = "1.7B"
+    size: str = "2b"
     total_steps: int = 10
     micro_batch_size: int = 2
     grad_accum_steps: int = 1
@@ -414,7 +414,7 @@ def main() -> None:
     import argparse
 
     parser = argparse.ArgumentParser(prog="pumice.train")
-    parser.add_argument("--size", default="1.7B", choices=["tiny", "1.7B", "16B", "32B"])
+    parser.add_argument("--size", default="2b", choices=list(SIZES))
     parser.add_argument("--total-steps", type=int, default=10)
     parser.add_argument("--batch", type=int, default=2)
     parser.add_argument("--accum", type=int, default=1)

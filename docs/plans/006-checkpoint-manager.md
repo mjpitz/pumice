@@ -52,7 +52,7 @@ and never corrupts the `latest.txt` pointer.
 - **`torch.load` requires `weights_only=False`** for anything beyond a plain tensor state_dict.
   Setting it explicitly suppresses the deprecation-warning flood. Risk is accepted: these files are
   operator-written, not downloaded.
-- **Serialization size for the 1.7B preset** will be ~3.4 GB per step (1.7B × 2 bytes BF16 for
+- **Serialization size for the 2b preset** will be ~3.4 GB per step (2b × 2 bytes BF16 for
   weights) + ~7 GB for AdamW optimizer state (two fp32 moments per param) = ~10 GB per checkpoint.
   At `max_to_keep=2` that's 20 GB on disk — fine for cloud instances with NVMe. S3 upload
   ring-buffer for crash survival handled in [008](008-cloud-training.md).
@@ -93,7 +93,7 @@ Useful for unit tests and for pre-training phases where no scheduler exists yet.
   provider pick (RunPod = R2 for egress; AWS = native S3).
 - **SIGTERM handler** that calls `cp.save(...)` before exit, so spot preemption is survivable with
   <30s grace.
-- **FSDP sharded checkpoints** — not needed at the 1.7B scale; revisit if we scale past the 32B
+- **FSDP sharded checkpoints** — not needed at the 2b scale; revisit if we scale past the 32b
   preset.
 
 ## Deferred to plan 009 (export)

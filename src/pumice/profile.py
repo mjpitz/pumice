@@ -5,7 +5,7 @@ import time
 import torch
 from transformers import Gemma4ForCausalLM
 
-from pumice.config import build_config, count_params
+from pumice.config import SIZES, build_config, count_params
 
 
 def _peak_mem_gb(device: str) -> float:
@@ -30,7 +30,7 @@ def _pick_device() -> tuple[str, torch.dtype]:
     return "cpu", torch.float32
 
 
-def profile(size: str = "1.7B", batch_size: int = 2, seq_len: int = 512) -> dict:
+def profile(size: str = "2b", batch_size: int = 2, seq_len: int = 512) -> dict:
     """Instantiate the preset on local hardware, run one fwd+bwd pass, return a report.
 
     Returns a dict with keys: size, device, dtype, total_params, active_params, loss,
@@ -110,7 +110,7 @@ def main() -> None:
     import argparse
 
     parser = argparse.ArgumentParser(prog="pumice.profile")
-    parser.add_argument("--size", default="1.7B", choices=["tiny", "1.7B", "16B", "32B"])
+    parser.add_argument("--size", default="2b", choices=list(SIZES))
     parser.add_argument("--batch", type=int, default=2)
     parser.add_argument("--seq", type=int, default=512)
     args = parser.parse_args()

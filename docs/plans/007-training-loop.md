@@ -31,8 +31,8 @@ corrected / completed logic.
 ## Non-features (deferred)
 
 - DDP / multi-GPU — [008-cloud-training.md](008-cloud-training.md).
-- Gradient checkpointing — add if memory-constrained; not needed on H100 for 1.7B.
-- Expert-level sharding — not needed at 16 experts × 1.7B scale.
+- Gradient checkpointing — add if memory-constrained; not needed on H100 for 2b.
+- Expert-level sharding — not needed at 16 experts × 2b scale.
 - Preemption-safe signal handlers — part of [008](008-cloud-training.md) for spot instances.
 
 ## Resolved findings (from implementation)
@@ -84,8 +84,8 @@ Loss stays near `ln(vocab_size) = 12.47` as expected for untrained weights; aux 
 
 - **Warmup length** currently defaults to 100 steps — fine for tiny-preset smokes. For a real
   10B-token run, 2000 steps is the Llama/Gemma convention; tune in plan 008.
-- **Peak LR for the 1.7B MoE.** 3e-4 is Granite/Llama territory and should work, but MoE often
-  prefers slightly lower. Consider 2e-4 if early loss diverges or if gradient norms blow up.
+- **Peak LR for the 2b MoE.** 3e-4 is Granite/Llama territory and should work, but MoE often prefers
+  slightly lower. Consider 2e-4 if early loss diverges or if gradient norms blow up.
 - **`aux_loss_coef=0.01`** is a Mixtral default. If experts collapse (aux loss drifts toward
   `num_experts`), raise it; if main loss is poisoned by aux (slow learning), lower it.
 
@@ -98,8 +98,8 @@ works. Eval harness is a plan 008 addition when we commit to a real cloud run.
 ## Non-features (deferred to 008)
 
 - DDP / multi-GPU.
-- Gradient checkpointing — add if memory-constrained; not needed on H100 for 1.7B.
-- Expert-level sharding — not needed at 32 experts × 1.7B scale.
+- Gradient checkpointing — add if memory-constrained; not needed on H100 for 2b.
+- Expert-level sharding — not needed at 32 experts × 2b scale.
 - Preemption-safe SIGTERM handler — part of [008](008-cloud-training.md) for spot instances.
 - wandb / tensorboard logging — stdout is enough for v0; a ~20-LOC logger swap when wanted.
 
@@ -111,7 +111,7 @@ works. Eval harness is a plan 008 addition when we commit to a real cloud run.
 - `uv run python -m pumice.train --size tiny --synthetic --total-steps 10 --save-every 5` runs
   end-to-end locally in <30s, produces a checkpoint at step 4, resumable at step 5 on next
   invocation (verified — see smoke output above).
-- On real data (`--size 1.7B` on cloud hardware, FineWeb-Edu stream), loss curve is monotonically
+- On real data (`--size 2b` on cloud hardware, FineWeb-Edu stream), loss curve is monotonically
   decreasing over 1000 steps. **To be measured once plan 008 provisions hardware.**
 - Tokens/sec ≥ 50% of the raw forward+backward throughput from
   [004-shape-profiler.md](004-shape-profiler.md).
