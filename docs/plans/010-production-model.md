@@ -60,6 +60,39 @@ depending on throughput and preemption rate.
   verify per-licence before baking it in. Matters even for open sharing because you'll want to be
   able to say "trained on X, licensed Y" on the model card.
 
+#### Cloud provider pricing (reference, as of 2026-11)
+
+Snapshot of per-GPU on-demand pricing as a sanity check against the $4k-10k estimate above. Spot /
+preemptible pricing is typically 50-70% of these numbers (which is the regime the RunPod estimate
+assumes). Prices drift quarter-over-quarter; verify at execution time.
+
+| Cloud provider    | NVIDIA H100 80GB (SXM/PCIe) | NVIDIA A100 80GB | Billing increment | Ideal use case                                |
+| ----------------- | --------------------------- | ---------------- | ----------------- | --------------------------------------------- |
+| Vast.ai           | ~$2.40 / hr                 | ~$1.42 / hr      | Per-minute        | Max savings on checkpoint-backed runs         |
+| Hyperstack        | ~$2.50 / hr                 | ~$1.35 / hr      | Per-hour          | Distributed training with clean nodes         |
+| RunPod            | ~$2.89 / hr                 | ~$1.79 / hr      | Per-second        | Blazing-fast prototyping and template deploys |
+| Thunder Compute   | ~$3.20 / hr                 | ~$1.09 / hr      | Per-minute        | Small-scale scripts and burst testing         |
+| Lambda Labs       | ~$3.99 / hr                 | ~$2.79 / hr      | Per-hour          | Standard, zero-egress stable cluster runs     |
+| AWS (hyperscaler) | ~$6.88+ / hr                | ~$3.43+ / hr     | Per-hour          | Avoid for bootstrap phase                     |
+
+_⚠️ Hidden Fees to Watch Out For_
+
+When calculating your training budget across these cheap providers, keep these three operational
+details in mind so your credit card isn't unexpectedly drained:
+
+1. Storage Commitments: Most providers charge a small background rate for storage volumes even when
+   your GPU instance is stopped. If you leave a 500GB dataset sitting on a paused node for a month,
+   you will still be billed for that disk space. Tip: Destroy instances completely when a major
+   experiment is over.
+2. Network Egress Fees: While alternative clouds like Lambda and RunPod offer free network egress,
+   verify the host terms on open marketplaces like Vast.ai. Downloading a massive 32B model merge or
+   large checkpoint files across a high-bandwidth host can sometimes tack on unexpected data
+   transfer penalties.
+3. Unbundled System Overheads: Make sure the advertised price includes the necessary system CPU
+   cores and system RAM. Training an MoE requires substantial host system memory to coordinate
+   partitioning; ensuring your rented instance has ample system RAM paired with the GPU avoids
+   hitting bottlenecks or paying unbundled system add-on markups.
+
 ### B — Instruction tune (post-training)
 
 Base model → chat model. **1–4 week project** at small scale.
