@@ -149,6 +149,36 @@ Success criteria (per [000-kickoff.md](000-kickoff.md#verification)):
 If (2) fails with a shape or config error, the problem is almost certainly in
 [002-model-config.md](002-model-config.md) and the fix lives there — not here.
 
+## Resolved findings (from implementation)
+
+- **MPS async ops need explicit sync for honest timings.** `torch.mps.synchronize()` after warmup /
+  forward / backward is required; without it the "warmup" never completes before the timed forward
+  starts, which makes the first measurement look 5× slower and the subsequent backward look 50×
+  faster than reality. The implementation syncs both CUDA and MPS via a single `sync()` helper.
+- **MPS does not support BF16 reliably for Gemma 4 ops in torch 2.15.** Device picker defaults MPS
+  to fp32. CUDA still picks BF16. Revisit if MPS BF16 coverage improves.
+- **HF's `Gemma4CausalLMOutputWithPast` has no `aux_loss` attribute** (surfaced in
+  [plan 002 resolved findings](002-model-config.md#resolved-findings-from-implementation)), so the
+  report just doesn't print one. Plan 007 is where routing load-balance gets hooked in.
+- **Real numbers on an M2 Max (32GB), fp32, batch=2 seq=512:**
+
+  | preset | total  | active | fwd    | bwd    | tokens/sec |
+  | ------ | ------ | ------ | ------ | ------ | ---------- |
+  | tiny   | 0.053B | 0.052B | ~30 ms | ~5 ms  | ~30 000    |
+  | 1.7B   | 1.688B | 0.555B | ~1.6 s | ~2.2 s | ~270       |
+
+  1.7B fits in ~16 GB of unified memory with fp32 weights + grads + optimizer-free single-step
+  activations. 267 tokens/sec at fp32 is ~5 % of what an H100 BF16 run should achieve for the same
+  shape, which matches expectations for MPS vs. H100.
+
+- **AMD GPUs via ROCm (Linux) work transparently — no code changes needed.** PyTorch's ROCm build
+  aliases the full `torch.cuda` namespace to HIP, so `torch.cuda.is_available()`, device string
+  `"cuda"`, and `torch.cuda.synchronize()` all behave identically to the NVIDIA path. BF16 is
+  supported on CDNA (MI200/MI250/MI300) and RDNA3 (RX 7900-class). The report will print
+  `device: cuda` even on AMD — detect `torch.version.hip` if that disambiguation becomes useful
+  later. Windows + AMD via DirectML is a separate device namespace (`torch-directml`), not in scope
+  — nobody pretrains at this scale on consumer Windows hardware.
+
 ## Out of scope
 
 - Loading real tokenized data (plan 005).
