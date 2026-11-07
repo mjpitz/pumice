@@ -1,9 +1,23 @@
+import resource
+import sys
 import time
 
 import torch
 from transformers import Gemma4ForCausalLM
 
 from pumice.config import build_config, count_params
+
+
+def _peak_mem_gb(device: str) -> float:
+    """Peak memory in GB. For CUDA uses torch's exact counter; for CPU/MPS falls
+    back to process RSS via getrusage (MPS uses unified memory so this captures
+    the real cost)."""
+    if device.startswith("cuda"):
+        return torch.cuda.max_memory_allocated() / 1e9
+    # ru_maxrss unit: bytes on Darwin/BSD, kibibytes on Linux.
+    maxrss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    scale = 1 if sys.platform == "darwin" else 1024
+    return maxrss * scale / 1e9
 
 
 def _pick_device() -> tuple[str, torch.dtype]:
@@ -20,7 +34,9 @@ def profile(size: str = "1.7B", batch_size: int = 2, seq_len: int = 512) -> dict
     """Instantiate the preset on local hardware, run one fwd+bwd pass, return a report.
 
     Returns a dict with keys: size, device, dtype, total_params, active_params, loss,
-    forward_ms, backward_ms, tokens_per_sec, peak_mem_gb (NaN off CUDA).
+    forward_ms, backward_ms, tokens_per_sec, peak_mem_gb. On CUDA, peak_mem_gb is
+    the exact torch counter; on CPU/MPS it's process RSS (includes interpreter +
+    loaded libraries, but a reliable proxy for "does this model fit").
     """
     config = build_config(size)
     total_params, active_params = count_params(size)
@@ -57,7 +73,7 @@ def profile(size: str = "1.7B", batch_size: int = 2, seq_len: int = 512) -> dict
     sync()
     t_bwd = time.perf_counter() - t0
 
-    peak_mem_gb = torch.cuda.max_memory_allocated() / 1e9 if device == "cuda" else float("nan")
+    peak_mem_gb = _peak_mem_gb(device)
     tokens = batch_size * seq_len
 
     report = {

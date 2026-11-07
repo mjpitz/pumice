@@ -61,9 +61,11 @@ pumice export \
   --checkpoint-dir /mnt/nvme/checkpoints \
   --output-dir /mnt/nvme/pretrained
 
-# 2. Install llama.cpp (pinned to a Gemma-4-MoE-capable release). Idempotent — skips if
-#    already present. Drop --cuda for CPU-only.
-pumice gguf-setup --prefix /opt/llama.cpp --pin b8637 --cuda
+# 2. Install llama.cpp. Default pin is `master` since Gemma 4 MoE support
+#    landed after the last numbered release (b8637 does NOT have it — verified).
+#    Idempotent; drop --cuda for CPU-only; add --no-build to skip the C++
+#    toolchain if you only need the conversion script.
+pumice gguf-setup --prefix /opt/llama.cpp --cuda
 
 # 3. Convert + Q4_K_M quantize in one command (intermediate BF16 GGUF is cleaned up).
 LLAMACPP_HOME=/opt/llama.cpp pumice gguf \
@@ -88,11 +90,12 @@ reasoned about like any other command in the toolchain.
 
 ## Known unknowns (open until first real run)
 
-- **`convert_hf_to_gguf.py` with our specific shape.** Verified at the API level (HF round-trip
-  works) but not through the llama.cpp converter itself. The converter has shape assumptions that
-  occasionally need updates when a new arch variant appears. If this fails, the fix is usually a
-  small PR to `convert_hf_to_gguf.py` (not a rewrite). Pin b8637 and check the converter's Gemma 4
-  branch first.
+- **`convert_hf_to_gguf.py` with our specific shape — verified end to end.** Trains a tiny preset,
+  exports, converts via master-branch llama.cpp, loads in Ollama, generates tokens. See
+  [QUICKSTART.md](../../QUICKSTART.md) for the exact command sequence. **Important:** the
+  originally-cited pin `b8637` (April 2026) does NOT contain Gemma 4 support — that landed in Sept
+  2026 via commit 633733d0. Default pin is now `master`; the operator can pin to a specific SHA for
+  reproducibility.
 - **Chat template for Gemma 4.** The Modelfile template above is a bare pass-through — fine for
   base-model generation testing. For instruction / chat use, steal the proper template from the
   official `google/gemma-4-E2B-it` Ollama card. We're training a base model, so this is a

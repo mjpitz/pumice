@@ -8,3 +8,4 @@ dist/
 node_modules/
 wandb/
 *.egg-info/
+.tmp/

@@ -369,11 +369,9 @@ def _run_loop(
             global_tokens_per_step = tokens_this_step * dstate.world_size
             tok_per_sec = global_tokens_per_step * cfg.log_every / max(1e-9, elapsed)
             lr_now = scheduler.get_last_lr()[0]
-            peak_mem = (
-                torch.cuda.max_memory_allocated() / 1e9
-                if device.startswith("cuda")
-                else float("nan")
-            )
+            from pumice.profile import _peak_mem_gb
+
+            peak_mem = _peak_mem_gb(device)
             print(
                 f"step={step:>6d} loss={step_main_loss:.4f} aux={step_aux_loss:.4f} "
                 f"lr={lr_now:.2e} gnorm={float(grad_norm):.2f} tok/s={tok_per_sec:,.0f} "

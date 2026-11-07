@@ -1,7 +1,11 @@
 # Walkthrough — Pretrain Your Own Model with Pumice
 
-This guide takes you from a fresh clone to a working language model running in Ollama. No prior
-pretraining experience assumed; some comfort with Python + the command line is.
+**Just want to see the pipeline work end to end in 10 minutes without spending money?** Go to
+[QUICKSTART.md](QUICKSTART.md) — six commands, fully local, produces a loadable (if nonsensical)
+model in Ollama.
+
+This guide is the full version: how to actually pretrain a model worth running. No prior pretraining
+experience assumed; some comfort with Python + the command line is.
 
 **What you'll end up with:** a ~1.7B-parameter Mixture-of-Experts model with the Gemma 4
 architecture, trained on 10B tokens of FineWeb-Edu, quantized to Q4_K_M (~1 GB on disk), running
