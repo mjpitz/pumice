@@ -1,57 +1,90 @@
-# 005 — Data Pipeline (Deferred Stub)
+# 005 — Data Pipeline
 
 Parent: [000-kickoff.md](000-kickoff.md) Depends on: [002-model-config.md](002-model-config.md),
 [003-tokenizer-strategy.md](003-tokenizer-strategy.md)
 
-Status: **deferred** — not part of the kickoff bundle. Flesh out when starting the first real
-training run (needed before [007-training-loop.md](007-training-loop.md)).
-
 ## Scope
 
-Stream `ibm-granite/GneissWeb`, tokenize with the Gemma 4 tokenizer, pack into fixed 4096-token
-blocks, yield batches to the training loop. The design intent in
-[001-proposal.md:63-114](../designs/001-proposal.md#L63-L114) is correct; the code is not.
+Stream a public web-text corpus, tokenize with the Gemma 4 tokenizer, pack into fixed 4096-token
+blocks, yield batches to the training loop.
 
-## Target replacement
+## Corpus pivot: GneissWeb → FineWeb-Edu
 
-Replace the hand-written `group_texts` generator at
-[001-proposal.md:100-109](../designs/001-proposal.md#L100-L109) with the stock HF pattern:
+The proposal in [002-training.md](../designs/002-training.md) assumed `ibm-granite/GneissWeb` could
+be streamed from HuggingFace. **It can't.** That HF repo contains only the paper, 25 figure images,
+fastText filters, and a 28 GB bloom filter of document IDs — no text data. GneissWeb is a _recipe_
+IBM applies to FineWeb v1.1.0 (15T tokens, 44TB) to produce their filtered corpus; the output is not
+published. Reproducing GneissWeb requires either running IBM's reproduction notebook (weeks of
+compute at scale) or using their bloom filter to approximate it (adds a 28 GB disk cache + per-doc
+membership check).
+
+**Decision: use `HuggingFaceFW/fineweb-edu` as the default corpus.** Rationale:
+
+- 1.3T tokens is >130× the proposal's 10B-token training budget — plenty of headroom even for the
+  32B-total preset at 3B active params (~60B Chinchilla-optimal tokens).
+- Quality-filtered for educational content — the standard choice for small-MoE pretrains in 2026.
+- Zero-tooling swap-out: `HuggingFaceFW/fineweb` (15T tokens, raw) is one string change via the
+  `dataset_repo` argument if we outgrow it or want broader register coverage.
+- Apache 2.0, HF-streamable, no license-acceptance friction.
+
+The default lives as the `_DATASET_REPO` module constant in
+[src/pumice/data.py](../../src/pumice/data.py) — one line to swap.
+
+## Implementation
+
+Pure-function packing core in [src/pumice/data.py](../../src/pumice/data.py):
 
 ```python
-from datasets import load_dataset
-from torch.utils.data import DataLoader
-
-def build_stream(tokenizer, block_size=4096, shuffle_buffer=10_000):
-    ds = load_dataset("ibm-granite/GneissWeb", split="train", streaming=True)
-    ds = ds.shuffle(buffer_size=shuffle_buffer, seed=42)
-
-    def tokenize_and_pack(batch):
-        # concatenate, then split into block_size chunks
-        ...
-
-    ds = ds.map(tokenize_and_pack, batched=True, batch_size=1000,
-                remove_columns=ds.column_names)
-    return ds.with_format("torch")
+def pack_tokens(token_lists, eos_id, block_size) -> list[list[int]]:
+    """Concat per-doc tokens with <eos> separators, chunk into block_size, drop tail."""
+    flat = []
+    for ids in token_lists:
+        flat.extend(ids)
+        flat.append(eos_id)
+    n_blocks = len(flat) // block_size
+    return [flat[i * block_size : (i + 1) * block_size] for i in range(n_blocks)]
 ```
 
-## Known unknowns
+Wrapped by
+`build_stream(tokenizer=None, *, dataset_repo=_DATASET_REPO, block_size=4096, shuffle_buffer=10_000, split="train", seed=42)`
+which returns a torch-format HF `IterableDataset`.
 
-- **Packing strategy.** Simple concat-and-chop vs. document-boundary-aware packing (preserve `<eos>`
-  boundaries). Gemma typically uses the latter.
-- **Shuffle buffer sizing.** Too small → batch correlation. Too large → startup lag.
-- **Sharding with DDP.** `IterableDataset` + `DataLoader(num_workers=N)` requires
-  `split_dataset_ by_node` from `datasets` to avoid per-worker duplication.
-- **GneissWeb column names and splits.** Verify at implementation time; the public card may list
-  different field names than `text`/`id`/`url`.
+## Resolved findings (from implementation)
+
+- **FineWeb-Edu schema**: `text`, `id`, `dump`, `url`, `date`, `file_path`, `language`,
+  `language_score`, `token_count`, `score`, `int_score`. Only `text` is needed; the rest get dropped
+  via `remove_columns`.
+- **Packing is simple concat-and-chop with `<eos>` separators between docs.** Standard Llama/Gemma
+  pretraining pattern. Document-boundary attention masking was a listed known-unknown; deferring it
+  — causal attention with no boundary masking is what Gemma 4 itself uses, so matching that is the
+  right v0 default. Revisit if eval perplexity shows cross-doc contamination issues.
+- **Tokenizer called with `add_special_tokens=False`.** Avoids per-doc `<bos>` noise; `<eos>`
+  between docs is the only separator.
+- **Tail tokens are dropped per `map` batch of 1000 docs.** With ~500 tokens/doc average, that's
+  ~500k tokens per batch — losing <4096 tokens at the tail is a rounding error. Running-buffer
+  across batches would recover them at the cost of state; not worth it.
+- **DDP sharding not yet wired.** [plan 008](008-cloud-training.md) adds
+  `datasets.distributed.split_dataset_by_node` when DDP goes in. Single-GPU/single-process works
+  as-is.
 
 ## Success criteria
 
-- `uv run python -m pumice.data --smoke` streams 1000 docs, tokenizes, prints token count and the
-  first batch shape. No real training.
-- Average tokens-per-second through the pipeline is at least 10× the training step time from
-  [004-shape-profiler.md](004-shape-profiler.md) — so data is not the bottleneck.
+- `uv run python -m pumice.data --max-blocks 8` streams, tokenizes, packs, and prints a shape +
+  throughput report. No real training.
+- `uv run pytest tests/test_data.py` passes — three pure-function tests that don't hit the network.
+- Tokens/sec through the pipeline ≥ 10× the training step rate from
+  [004-shape-profiler.md](004-shape-profiler.md) — so data is not the bottleneck. To be measured
+  once plan 007 lands.
+
+## Known unknowns (for later)
+
+- **Shuffle buffer sizing** currently defaults to 10 000. Too small → batch correlation; too large →
+  startup lag. Tune when the training loop is running.
+- **Dataloader resume on preemption.** `IterableDataset` doesn't resume cleanly — covered in
+  [006-checkpoint-manager.md](006-checkpoint-manager.md) known-unknowns.
 
 ## Out of scope
 
-- Filtering / quality classification (GneissWeb is already filtered upstream).
+- IBM's GneissWeb filter chain (see pivot section — reproducing it is multi-week work).
 - Multi-corpus mixing (single corpus for v0).
+- Document-boundary attention masking (standard causal attention for v0).
