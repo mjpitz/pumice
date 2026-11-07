@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy as np
 import torch
-from safetensors.torch import load_file, save_file
+from safetensors.torch import load_model, save_model
 
 _STEP_DIR_PREFIX = "step_"
 _STEP_DIR_FMT = f"{_STEP_DIR_PREFIX}{{:010d}}"
@@ -91,7 +91,9 @@ class CheckpointManager:
             shutil.rmtree(tmp)
         tmp.mkdir(parents=True)
 
-        save_file(model.state_dict(), tmp / _MODEL_FILE)
+        # save_model (not save_file) handles tied weights correctly — Gemma 4 ties
+        # lm_head.weight to embed_tokens.weight, which raw save_file refuses.
+        save_model(model, str(tmp / _MODEL_FILE))
 
         training_state: dict[str, Any] = {
             "step": step,
@@ -151,8 +153,11 @@ class CheckpointManager:
             # Pointer is stale — treat as no checkpoint.
             return 0
 
-        weights = load_file(step_dir / _MODEL_FILE)
-        model.load_state_dict(weights)
+        # strict=False tolerates the dropped tied-weight key; HF's `tie_weights()`
+        # re-establishes the aliasing after load.
+        load_model(model, str(step_dir / _MODEL_FILE), strict=False)
+        if hasattr(model, "tie_weights"):
+            model.tie_weights()
 
         training_state = torch.load(
             step_dir / _TRAINING_STATE_FILE, map_location="cpu", weights_only=False

@@ -7,6 +7,7 @@ def main() -> None:
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("profile", help="instantiate a preset and run one forward+backward pass")
     sub.add_parser("data", help="stream + tokenize + pack a few blocks as a smoke test")
+    sub.add_parser("train", help="run the pretraining loop")
 
     args, rest = parser.parse_known_args()
 
@@ -20,3 +21,8 @@ def main() -> None:
 
         sys.argv = ["pumice data", *rest]
         data_main()
+    elif args.cmd == "train":
+        from pumice.train import main as train_main
+
+        sys.argv = ["pumice train", *rest]
+        train_main()
