@@ -9,6 +9,7 @@ def main() -> None:
     sub.add_parser("data", help="stream + tokenize + pack a few blocks as a smoke test")
     sub.add_parser("train", help="run the pretraining loop")
     sub.add_parser("estimate", help="project cost of a training run")
+    sub.add_parser("export", help="turn a training checkpoint into an HF pretrained/ dir")
 
     args, rest = parser.parse_known_args()
 
@@ -32,3 +33,8 @@ def main() -> None:
 
         sys.argv = ["pumice estimate", *rest]
         estimate_main()
+    elif args.cmd == "export":
+        from pumice.export import main as export_main
+
+        sys.argv = ["pumice export", *rest]
+        export_main()
