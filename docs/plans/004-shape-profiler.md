@@ -7,7 +7,7 @@ Parent: [000-kickoff.md](000-kickoff.md) Depends on:
 ## Goal
 
 End-to-end local sanity check: `uv run python -m pumice.profile` builds a Gemma 4 MoE model from the
-"1.5B" preset, runs one forward+backward pass on a synthetic batch, and prints a timing + memory
+"1.7B" preset, runs one forward+backward pass on a synthetic batch, and prints a timing + memory
 report. No cloud spend, no real data. This is the deliverable that closes the Phase 2 kickoff.
 
 ## Context
@@ -18,7 +18,7 @@ The point of this plan is to catch problems that only surface when the config me
 - Wrong `num_experts_per_tok` / `num_experts` ratio that breaks routing.
 - `head_dim * num_attention_heads != hidden_size` edge cases.
 - PLE tensor shape mismatches at this scale.
-- Out-of-memory on local hardware (which is expected for "1.5B" without a GPU — graceful fallback to
+- Out-of-memory on local hardware (which is expected for "1.7B" without a GPU — graceful fallback to
   the "tiny" preset is the escape hatch).
 - Whether the MoE aux loss is surfaced on the model output and backprops cleanly.
 
@@ -30,7 +30,7 @@ The point of this plan is to catch problems that only surface when the config me
 import argparse, time, torch
 from pumice.config import build_config
 
-def profile(size: str = "1.5B", batch_size: int = 2, seq_len: int = 512) -> None:
+def profile(size: str = "1.7B", batch_size: int = 2, seq_len: int = 512) -> None:
     from transformers import Gemma4ForCausalLM
 
     config = build_config(size)
@@ -89,7 +89,7 @@ def profile(size: str = "1.5B", batch_size: int = 2, seq_len: int = 512) -> None
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--size", default="1.5B", choices=["tiny", "1.5B", "12B", "26B"])
+    p.add_argument("--size", default="1.7B", choices=["tiny", "1.7B", "16B", "32B"])
     p.add_argument("--batch", type=int, default=2)
     p.add_argument("--seq", type=int, default=512)
     args = p.parse_args()
@@ -137,13 +137,13 @@ The tiny preset exists exactly so CI has something that runs in <10s on CPU.
 ```bash
 uv run pytest tests/test_profile.py -q      # tiny smoke passes
 uv run python -m pumice.profile --size tiny # runs, prints report
-uv run python -m pumice.profile --size 1.5B # runs if hardware allows; else OOM is acceptable
+uv run python -m pumice.profile --size 1.7B # runs if hardware allows; else OOM is acceptable
 ```
 
 Success criteria (per [000-kickoff.md](000-kickoff.md#verification)):
 
 1. Tiny preset runs forward+backward, loss is a finite scalar, no shape errors.
-2. 1.5B preset either runs successfully OR fails with a torch OOM (not a shape/config bug).
+2. 1.7B preset either runs successfully OR fails with a torch OOM (not a shape/config bug).
 3. The printed report includes total params, loss, timings, and (on GPU) peak memory.
 
 If (2) fails with a shape or config error, the problem is almost certainly in

@@ -34,16 +34,16 @@ corrected / completed logic.
 ## Non-features (deferred)
 
 - DDP / multi-GPU — [008-cloud-training.md](008-cloud-training.md).
-- Gradient checkpointing — add if memory-constrained; not needed on H100 for 1.5B.
-- Expert-level sharding — not needed at 16 experts × 1.5B scale.
+- Gradient checkpointing — add if memory-constrained; not needed on H100 for 1.7B.
+- Expert-level sharding — not needed at 16 experts × 1.7B scale.
 - Preemption-safe signal handlers — part of [008](008-cloud-training.md) for spot instances.
 
 ## Known unknowns
 
 - **Exact MoE aux loss name / coefficient field.** Depends on `Gemma4ForCausalLM` output schema.
   Verify by inspecting `model(...).aux_loss` or similar after plan 004 lands.
-- **Warmup length.** 2000 steps is a conservative default; may need tuning for the 1.5B scale.
-- **Learning rate for a from-scratch 1.5B MoE.** 3e-4 is Granite/Llama territory; MoE often benefits
+- **Warmup length.** 2000 steps is a conservative default; may need tuning for the 1.7B scale.
+- **Learning rate for a from-scratch 1.7B MoE.** 3e-4 is Granite/Llama territory; MoE often benefits
   from slightly lower peak LR. Consider 2e-4 if early loss diverges.
 
 ## Success criteria

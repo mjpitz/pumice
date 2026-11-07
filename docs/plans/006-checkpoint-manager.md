@@ -47,5 +47,5 @@ these changes:
 ## Out of scope
 
 - Training-loop integration (lives in [007-training-loop.md](007-training-loop.md)).
-- Distributed checkpointing sharded across DDP ranks — not needed at the 1.5B scale; defer until
+- Distributed checkpointing sharded across DDP ranks — not needed at the 1.7B scale; defer until
   actually needed.

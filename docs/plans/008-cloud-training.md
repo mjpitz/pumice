@@ -27,7 +27,7 @@ survive spot-instance preemption, land a trained checkpoint.
 
 Before provisioning anything:
 
-1. Run [004-shape-profiler.md](004-shape-profiler.md) at "1.5B" on the chosen cloud instance for 100
+1. Run [004-shape-profiler.md](004-shape-profiler.md) at "1.7B" on the chosen cloud instance for 100
    steps. Record real tokens/sec.
 2. Compute: `estimated_hours = 10e9 tokens / tokens_per_sec / 3600`.
 3. Compute: `estimated_cost = estimated_hours * hourly_rate * 1.3` (30% buffer for restarts).
@@ -53,10 +53,10 @@ Before provisioning anything:
 ## Known unknowns
 
 - **Real throughput on a custom-shape Gemma 4 MoE.** Published numbers are for the shipped
-  checkpoints; a 1.5B custom shape may be faster or slower per token.
+  checkpoints; a 1.7B custom shape may be faster or slower per token.
 - **MoE expert load balance in practice.** If experts are poorly balanced, effective throughput
   drops. Monitor the aux loss and per-expert utilization.
-- **Checkpoint upload bandwidth.** 1.5B BF16 = ~3GB per checkpoint. S3 upload at a few hundred Mbps
+- **Checkpoint upload bandwidth.** 1.7B BF16 = ~3GB per checkpoint. S3 upload at a few hundred Mbps
   = 1–2 min per save. Acceptable at 500-step cadence.
 
 ## Success criteria
@@ -67,7 +67,7 @@ Before provisioning anything:
 
 ## Out of scope
 
-- Multi-node training — single-node 8×H100 is enough for 1.5B.
+- Multi-node training — single-node 8×H100 is enough for 1.7B.
 - Model sharding (FSDP / ZeRO-3) — not needed at this scale.
 - Instance orchestration beyond manual provisioning — Terraform/Pulumi overkill for a one-shot
   pretrain.

@@ -65,7 +65,7 @@ ollama run pumice-1.5b
 
 - Q4_K_M GGUF loads in `llama-cli` and generates coherent text on a trivial prompt.
 - `ollama run pumice-1.5b` starts and responds.
-- Model file is ≤ 1.5 GB on disk (4-bit quantisation of a 1.5B model).
+- Model file is ≤ 1.5 GB on disk (4-bit quantisation of a 1.7B model).
 
 ## Out of scope
 
