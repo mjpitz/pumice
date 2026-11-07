@@ -4,7 +4,7 @@ import numpy as np
 import torch
 from datasets import IterableDataset
 
-from pumice.checkpoint import CheckpointManager
+from pumice.checkpoint import CheckpointManager, LocalMirrorSync
 
 
 class _TinyModel(torch.nn.Module):
@@ -126,3 +126,27 @@ def test_atomic_save_leaves_no_tmp_dir(tmp_path):
     # No `.tmp` suffixed directories should remain after successful saves.
     tmp_dirs = [p for p in (tmp_path / "ckpt").iterdir() if p.name.endswith(".tmp")]
     assert tmp_dirs == []
+
+
+def test_remote_sync_called_with_local_dir_and_step(tmp_path):
+    seen: list[tuple[str, int]] = []
+
+    def sync(local_dir, step):
+        seen.append((local_dir.name, step))
+
+    cp = CheckpointManager(tmp_path / "ckpt", remote_sync=sync)
+    cp.save(_TinyModel(), step=7)
+    cp.save(_TinyModel(), step=12)
+    assert seen == [("step_0000000007", 7), ("step_0000000012", 12)]
+
+
+def test_local_mirror_sync_copies_full_step_directory(tmp_path):
+    mirror = LocalMirrorSync(tmp_path / "mirror")
+    cp = CheckpointManager(tmp_path / "ckpt", remote_sync=mirror)
+    cp.save(_TinyModel(), step=1, loss=0.5)
+
+    mirrored = sorted((tmp_path / "mirror").iterdir())
+    assert len(mirrored) == 1
+    mirrored_files = sorted(p.name for p in mirrored[0].iterdir())
+    assert "model.safetensors" in mirrored_files
+    assert "metadata.json" in mirrored_files

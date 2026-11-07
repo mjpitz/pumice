@@ -1,9 +1,14 @@
 import math
+import os
+import signal
+import sys
 import time
 from dataclasses import dataclass, field
 from typing import Any
 
 import torch
+import torch.distributed as dist
+from torch.nn.parallel import DistributedDataParallel
 from torch.optim import AdamW
 from torch.optim.lr_scheduler import LambdaLR
 from transformers import Gemma4ForCausalLM
@@ -12,13 +17,73 @@ from transformers.models.gemma4.modeling_gemma4 import Gemma4TextRouter
 from pumice.checkpoint import CheckpointManager
 from pumice.config import build_config
 
+# ---------------------------------------------------------------------------
+# distributed
 
-def _pick_device() -> tuple[str, torch.dtype]:
+
+@dataclass
+class _DistState:
+    enabled: bool
+    rank: int
+    world_size: int
+    local_rank: int
+
+    @property
+    def is_main(self) -> bool:
+        return self.rank == 0
+
+    @classmethod
+    def from_env(cls) -> _DistState:
+        world_size = int(os.environ.get("WORLD_SIZE", "1"))
+        if world_size <= 1:
+            return cls(enabled=False, rank=0, world_size=1, local_rank=0)
+        return cls(
+            enabled=True,
+            rank=int(os.environ["RANK"]),
+            world_size=world_size,
+            local_rank=int(os.environ.get("LOCAL_RANK", "0")),
+        )
+
+
+def _init_distributed(state: _DistState) -> None:
+    if not state.enabled:
+        return
+    backend = "nccl" if torch.cuda.is_available() else "gloo"
+    dist.init_process_group(backend=backend)
     if torch.cuda.is_available():
+        torch.cuda.set_device(state.local_rank)
+
+
+def _cleanup_distributed() -> None:
+    if dist.is_initialized():
+        dist.destroy_process_group()
+
+
+# ---------------------------------------------------------------------------
+# device
+
+
+def _pick_device(dstate: _DistState | None = None) -> tuple[str, torch.dtype]:
+    if torch.cuda.is_available():
+        if dstate is not None and dstate.enabled:
+            return f"cuda:{dstate.local_rank}", torch.bfloat16
         return "cuda", torch.bfloat16
-    if torch.backends.mps.is_available():
+    # torch 2.15 MPS does not implement distributed collectives (c10d::allgather_),
+    # so under DDP we fall through to CPU even when MPS is otherwise available.
+    if torch.backends.mps.is_available() and not (dstate is not None and dstate.enabled):
         return "mps", torch.float32
     return "cpu", torch.float32
+
+
+def _sync(device: str) -> None:
+    if device.startswith("cuda"):
+        torch.cuda.synchronize()
+    elif device == "mps":
+        torch.mps.synchronize()
+
+
+# ---------------------------------------------------------------------------
+# optimizer / scheduler
 
 
 def make_param_groups(model: torch.nn.Module, weight_decay: float) -> list[dict]:
@@ -48,12 +113,7 @@ def make_optimizer(
     betas: tuple[float, float] = (0.9, 0.95),
     eps: float = 1e-8,
 ) -> AdamW:
-    return AdamW(
-        make_param_groups(model, weight_decay),
-        lr=lr,
-        betas=betas,
-        eps=eps,
-    )
+    return AdamW(make_param_groups(model, weight_decay), lr=lr, betas=betas, eps=eps)
 
 
 def make_scheduler(
@@ -72,6 +132,10 @@ def make_scheduler(
         return final_ratio + (1.0 - final_ratio) * cosine
 
     return LambdaLR(optimizer, lr_lambda)
+
+
+# ---------------------------------------------------------------------------
+# MoE aux loss
 
 
 class AuxLossCollector:
@@ -115,7 +179,7 @@ class AuxLossCollector:
             fraction_routed = one_hot.sum(dim=1).float().mean(dim=0)
             # Mean router probability per expert.
             mean_prob = router_probs.mean(dim=0)
-            # Switch-transformer loss: N * sum(f_i * P_i). Uniform allocation → loss = 1.
+            # Switch-transformer loss: N * sum(f_i * P_i). Uniform allocation → loss = top_k.
             losses.append(self.num_experts * (fraction_routed * mean_prob).sum())
         return torch.stack(losses).mean()
 
@@ -123,6 +187,10 @@ class AuxLossCollector:
         for h in self._handles:
             h.remove()
         self._handles.clear()
+
+
+# ---------------------------------------------------------------------------
+# config + preemption
 
 
 @dataclass
@@ -144,22 +212,48 @@ class TrainConfig:
     extra: dict[str, Any] = field(default_factory=dict)
 
 
-def _sync(device: str) -> None:
-    if device == "cuda":
-        torch.cuda.synchronize()
-    elif device == "mps":
-        torch.mps.synchronize()
+class _PreemptFlag:
+    """Shared SIGTERM-triggered flag. Checked at step boundaries so spot-instance
+    preemption gets a chance to save before the 30s grace window closes."""
+
+    def __init__(self) -> None:
+        self.preempted = False
+
+    def install(self, rank: int) -> None:
+        def handler(signum, _frame):
+            self.preempted = True
+            print(
+                f"[rank {rank}] signal {signum} received — will save at next step boundary",
+                flush=True,
+            )
+
+        signal.signal(signal.SIGTERM, handler)
 
 
-def train(cfg: TrainConfig, data_iterator) -> None:
+# ---------------------------------------------------------------------------
+# training loop
+
+
+def train(cfg: TrainConfig, data_iterator, data_stream=None) -> None:
     """Run the pretraining loop.
 
     `data_iterator` yields dicts with key "input_ids" shaped [micro_batch, seq_len].
     For the smoke test it can be a synthetic generator; for real runs it comes from
     `pumice.data.build_stream()` wrapped in a DataLoader.
+
+    `data_stream` is the underlying HF IterableDataset (optional). When provided, its
+    cursor is included in checkpoints so resume continues from the next unseen row.
+
+    If run under torchrun (`WORLD_SIZE > 1`), initializes a DDP group, wraps the model,
+    and only rank 0 logs and writes checkpoints.
     """
-    torch.manual_seed(cfg.seed)
-    device, dtype = _pick_device()
+    dstate = _DistState.from_env()
+    _init_distributed(dstate)
+    device, dtype = _pick_device(dstate)
+    torch.manual_seed(cfg.seed + dstate.rank)  # distinct RNG per rank
+
+    preempt = _PreemptFlag()
+    preempt.install(dstate.rank)
 
     model_config = build_config(cfg.size)
     model = Gemma4ForCausalLM(model_config).to(device=device, dtype=dtype)
@@ -173,8 +267,75 @@ def train(cfg: TrainConfig, data_iterator) -> None:
     scheduler = make_scheduler(optimizer, cfg.warmup_steps, cfg.total_steps)
     cp = CheckpointManager(cfg.checkpoint_dir)
 
-    start_step = cp.resume_latest(model, optimizer, scheduler)
+    start_step = cp.resume_latest(model, optimizer, scheduler, data_stream=data_stream)
 
+    if dstate.enabled:
+        device_ids = [dstate.local_rank] if device.startswith("cuda") else None
+        model = DistributedDataParallel(model, device_ids=device_ids)
+
+    try:
+        _run_loop(
+            cfg,
+            model,
+            optimizer,
+            scheduler,
+            data_iterator,
+            data_stream,
+            cp,
+            aux_collector,
+            device,
+            dstate,
+            preempt,
+            start_step,
+        )
+    finally:
+        aux_collector.close()
+        _cleanup_distributed()
+
+
+def _underlying(model: torch.nn.Module) -> torch.nn.Module:
+    """Return the real model behind a DDP wrapper (or the model itself)."""
+    return model.module if hasattr(model, "module") else model
+
+
+def _save_and_exit_if_preempted(
+    preempt: _PreemptFlag,
+    cp: CheckpointManager,
+    model: torch.nn.Module,
+    optimizer: torch.optim.Optimizer,
+    scheduler: Any,
+    data_stream: Any,
+    step: int,
+    loss: float,
+    dstate: _DistState,
+) -> None:
+    if not preempt.preempted:
+        return
+    if dstate.enabled:
+        dist.barrier()
+    if dstate.is_main:
+        cp.save(_underlying(model), optimizer, scheduler, data_stream, step=step, loss=loss)
+        print(f"[rank 0] saved preemption checkpoint at step {step}; exiting", flush=True)
+    if dstate.enabled:
+        dist.barrier()
+    _cleanup_distributed()
+    sys.exit(0)
+
+
+def _run_loop(
+    cfg,
+    model,
+    optimizer,
+    scheduler,
+    data_iterator,
+    data_stream,
+    cp,
+    aux_collector,
+    device,
+    dstate,
+    preempt,
+    start_step,
+):
     batch_iter = iter(data_iterator)
     t0 = time.perf_counter()
     for step in range(start_step, cfg.total_steps):
@@ -202,23 +363,47 @@ def train(cfg: TrainConfig, data_iterator) -> None:
         optimizer.step()
         scheduler.step()
 
-        if (step + 1) % cfg.log_every == 0 or step == start_step:
+        if dstate.is_main and ((step + 1) % cfg.log_every == 0 or step == start_step):
             _sync(device)
             elapsed = time.perf_counter() - t0
-            tok_per_sec = tokens_this_step * cfg.log_every / max(1e-9, elapsed)
+            global_tokens_per_step = tokens_this_step * dstate.world_size
+            tok_per_sec = global_tokens_per_step * cfg.log_every / max(1e-9, elapsed)
             lr_now = scheduler.get_last_lr()[0]
-            peak_mem = torch.cuda.max_memory_allocated() / 1e9 if device == "cuda" else float("nan")
+            peak_mem = (
+                torch.cuda.max_memory_allocated() / 1e9
+                if device.startswith("cuda")
+                else float("nan")
+            )
             print(
                 f"step={step:>6d} loss={step_main_loss:.4f} aux={step_aux_loss:.4f} "
                 f"lr={lr_now:.2e} gnorm={float(grad_norm):.2f} tok/s={tok_per_sec:,.0f} "
-                f"peak_mem_gb={peak_mem:.2f}"
+                f"peak_mem_gb={peak_mem:.2f}",
+                flush=True,
             )
             t0 = time.perf_counter()
 
         if cfg.save_every > 0 and (step + 1) % cfg.save_every == 0:
-            cp.save(model, optimizer, scheduler, step=step, loss=step_main_loss)
+            if dstate.enabled:
+                dist.barrier()
+            if dstate.is_main:
+                cp.save(
+                    _underlying(model),
+                    optimizer,
+                    scheduler,
+                    data_stream,
+                    step=step,
+                    loss=step_main_loss,
+                )
+            if dstate.enabled:
+                dist.barrier()
 
-    aux_collector.close()
+        _save_and_exit_if_preempted(
+            preempt, cp, model, optimizer, scheduler, data_stream, step, step_main_loss, dstate
+        )
+
+
+# ---------------------------------------------------------------------------
+# CLI
 
 
 def _synthetic_iterator(vocab_size: int, batch_size: int, seq_len: int):
@@ -261,6 +446,7 @@ def main() -> None:
         checkpoint_dir=args.checkpoint_dir,
     )
 
+    data_stream = None
     if args.synthetic:
         model_cfg = build_config(cfg.size)
         data = _synthetic_iterator(model_cfg.vocab_size, cfg.micro_batch_size, cfg.seq_len)
@@ -269,10 +455,17 @@ def main() -> None:
 
         from pumice.data import build_stream
 
-        stream = build_stream(block_size=cfg.seq_len)
-        data = iter(DataLoader(stream, batch_size=cfg.micro_batch_size))
+        dstate = _DistState.from_env()
+        data_stream = build_stream(block_size=cfg.seq_len)
+        if dstate.enabled:
+            from datasets.distributed import split_dataset_by_node
 
-    train(cfg, data)
+            data_stream = split_dataset_by_node(
+                data_stream, rank=dstate.rank, world_size=dstate.world_size
+            )
+        data = iter(DataLoader(data_stream, batch_size=cfg.micro_batch_size))
+
+    train(cfg, data, data_stream=data_stream)
 
 
 if __name__ == "__main__":

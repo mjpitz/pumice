@@ -3,6 +3,7 @@ import os
 import random
 import shutil
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -60,10 +61,16 @@ class CheckpointManager:
     crashed save never corrupts the pointer.
     """
 
-    def __init__(self, checkpoint_dir: str | os.PathLike, max_to_keep: int = 2) -> None:
+    def __init__(
+        self,
+        checkpoint_dir: str | os.PathLike,
+        max_to_keep: int = 2,
+        remote_sync: Callable[[Path, int], None] | None = None,
+    ) -> None:
         self.dir = Path(checkpoint_dir)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.max_to_keep = max_to_keep
+        self.remote_sync = remote_sync
 
     def _step_dir(self, step: int) -> Path:
         return self.dir / _STEP_DIR_FMT.format(step)
@@ -124,6 +131,9 @@ class CheckpointManager:
         latest_tmp.write_text(str(step))
         os.replace(latest_tmp, self.dir / _LATEST_FILE)
 
+        if self.remote_sync is not None:
+            self.remote_sync(final, step)
+
         self._prune()
         return final
 
@@ -182,3 +192,21 @@ class CheckpointManager:
         dirs = self._list_step_dirs()
         for old in dirs[: -self.max_to_keep] if self.max_to_keep > 0 else []:
             shutil.rmtree(old, ignore_errors=True)
+
+
+class LocalMirrorSync:
+    """Remote-offload stand-in that copies a saved step directory to a second
+    local path. Useful for testing the remote-offload contract, and as a drop-in
+    pattern for real backends — a real S3/R2/HF backend only needs to implement
+    the same (local_dir, step) → None signature.
+    """
+
+    def __init__(self, target_dir: str | os.PathLike) -> None:
+        self.target_dir = Path(target_dir)
+        self.target_dir.mkdir(parents=True, exist_ok=True)
+
+    def __call__(self, local_step_dir: Path, step: int) -> None:
+        dest = self.target_dir / local_step_dir.name
+        if dest.exists():
+            shutil.rmtree(dest)
+        shutil.copytree(local_step_dir, dest)
