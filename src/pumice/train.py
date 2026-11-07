@@ -430,6 +430,11 @@ def main() -> None:
         help="use random tokens instead of real data (for smoke runs)",
     )
     parser.add_argument(
+        "--data-files",
+        default=None,
+        help="local parquet glob to train from; bypasses HF streaming (see WALKTHROUGH)",
+    )
+    parser.add_argument(
         "--remote",
         default=None,
         help="remote offload URI, e.g. s3://bucket/prefix or hf://user/repo",
@@ -459,7 +464,7 @@ def main() -> None:
         from pumice.data import build_stream
 
         dstate = _DistState.from_env()
-        data_stream = build_stream(block_size=cfg.seq_len)
+        data_stream = build_stream(block_size=cfg.seq_len, data_files=args.data_files)
         if dstate.enabled:
             from datasets.distributed import split_dataset_by_node
 

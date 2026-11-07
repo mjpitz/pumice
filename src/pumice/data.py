@@ -38,6 +38,7 @@ def build_stream(
     tokenizer=None,
     *,
     dataset_repo: str = _DATASET_REPO,
+    data_files: str | list[str] | None = None,
     block_size: int = _DEFAULT_BLOCK_SIZE,
     shuffle_buffer: int = _DEFAULT_SHUFFLE_BUFFER,
     split: str = "train",
@@ -47,11 +48,17 @@ def build_stream(
 
     Default corpus is FineWeb-Edu (see _DATASET_REPO). Swap to raw FineWeb
     ("HuggingFaceFW/fineweb") or another text corpus by passing dataset_repo.
+
+    If data_files is provided (a glob or list of parquet paths), stream from local
+    parquet files instead of the hub — useful when a run has been pre-downloaded.
     """
     if tokenizer is None:
         tokenizer = load_tokenizer()
 
-    ds = load_dataset(dataset_repo, split=split, streaming=True)
+    if data_files is not None:
+        ds = load_dataset("parquet", data_files=data_files, split=split, streaming=True)
+    else:
+        ds = load_dataset(dataset_repo, split=split, streaming=True)
     ds = ds.shuffle(buffer_size=shuffle_buffer, seed=seed)
 
     remove_cols = [c for c in ds.column_names] if ds.column_names else None
@@ -76,6 +83,11 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(prog="pumice.data")
     parser.add_argument("--dataset", default=_DATASET_REPO)
+    parser.add_argument(
+        "--data-files",
+        default=None,
+        help="local parquet glob (e.g. .tmp/fineweb-edu/**/*.parquet); overrides --dataset",
+    )
     parser.add_argument("--block-size", type=int, default=_DEFAULT_BLOCK_SIZE)
     parser.add_argument("--max-blocks", type=int, default=16)
     parser.add_argument("--batch-size", type=int, default=4)
@@ -92,6 +104,7 @@ def main() -> None:
 
     stream = build_stream(
         dataset_repo=args.dataset,
+        data_files=args.data_files,
         block_size=args.block_size,
         shuffle_buffer=args.shuffle_buffer,
     )
