@@ -10,6 +10,7 @@ is the status matrix.
 - **ready** — code landed and tested, but a real-world execution gate hasn't fired yet.
 - **deferred** — plan written, no implementation work started.
 - **reference** — meta / strategic doc, not a buildable artifact.
+- **living** — ongoing checklist with revisit cadence; never "done."
 
 ## Matrix
 
@@ -30,6 +31,8 @@ is the status matrix.
 | 012 | [QLoRA pipeline](docs/plans/012-qlora-pipeline.md)               | deferred  | 4-bit NF4 + bf16 adapters + paged optim; depends on 011                                                                                                                                        |
 | 013 | [MegaBlocks / DeepSpeed](docs/plans/013-megablocks-deepspeed.md) | deferred  | throughput multiplier for pretraining; MegaBlocks first                                                                                                                                        |
 | 014 | [Unsloth](docs/plans/014-unsloth.md)                             | deferred  | consumer-GPU fine-tune backend; depends on 011/012                                                                                                                                             |
+| 015 | [Benchmarks](docs/plans/015-benchmarks.md)                       | deferred  | `pumice eval` wrapping `lm-evaluation-harness`; MMLU / HellaSwag / ARC / GSM8K scorecard for HF + Ollama model cards                                                                           |
+| 016 | [Optimizations](docs/plans/016-optimizations.md)                 | living    | tier-1 operator-level checklist (fused CE, grouped GEMM, torch.compile, fp8…) + tier-2 architectural horizon scan (MLA, fine-grained experts); revisit per run / quarterly                     |
 
 ## Rollup
 
@@ -37,9 +40,10 @@ is the status matrix.
   end-to-end on an M2 Max. 000 is a reference doc, not counted here.
 - **Ready (1):** 008 — cloud training code + DDP + SIGTERM + remote sync all tested locally; the
   budget gate hasn't been pulled and no paid run has executed.
-- **Deferred (5):** 010 (scale-to-shareable), 011 (PEFT), 012 (QLoRA), 013 (MegaBlocks/DeepSpeed),
-  014 (Unsloth). These are forward-looking; each has a plan doc so the next session can pick it up
-  cold.
+- **Deferred (6):** 010 (scale-to-shareable), 011 (PEFT), 012 (QLoRA), 013 (MegaBlocks/DeepSpeed),
+  014 (Unsloth), 015 (Benchmarks). These are forward-looking; each has a plan doc so the next
+  session can pick it up cold.
+- **Living (1):** 016 (Optimizations) — a checklist to revisit, not a workstream to complete.
 
 ## What needs work next
 
@@ -51,5 +55,8 @@ is the status matrix.
   work on top of a stock Gemma 4 checkpoint too.
 - **013, 014** — throughput / memory multipliers. Only worth picking up if the budget or hardware
   constraints they address are actually biting; premature otherwise.
+- **015** — benchmarks pipeline. Useful in parallel with any of the above: tells you whether
+  training / fine-tuning is actually producing better models, and is prerequisite for publishing
+  anywhere with credibility.
 
 Update this file in the same PR as any plan whose status changes.
