@@ -1,7 +1,7 @@
 [project]
 name = "pumice"
 version = "0.1.0"
-description = "Add your description here"
+description = "End-to-end pretraining harness for sparse MoE language models based on the Gemma 4 architecture"
 readme = "README.md"
 authors = [
     { name = "mya", email = "j.mya.pitz@gmail.com" }
