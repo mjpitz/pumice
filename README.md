@@ -2,26 +2,30 @@
 
 **Build the model, don't just rent the API.**
 
-A pretraining toolkit for Gemma-4-shaped Mixture-of-Experts language models. From a fresh clone to a
-trained model running locally in Ollama — data pipeline, architecture, training loop, checkpointing,
-GGUF export, and deployment are all here and all auditable.
+A pretraining toolkit for Gemma-4-shaped Mixture-of-Experts language models: data pipeline,
+architecture, training loop, checkpointing, GGUF export, and local deployment via Ollama. All
+auditable, nothing behind a login.
+
+This started as a personal learning project: understanding what goes into building a language model
+from scratch rather than just calling an API. If you want to follow the same path, the [plan
+docs][plans] capture the reasoning behind each decision as it was worked through, not just the final
+answer.
 
 ---
 
 ## What you'll build
 
 A Mixture-of-Experts model with the Gemma 4 architecture (RMSNorm, GQA, sliding-window + full
-attention interleave, per-layer embeddings, top-k MoE routing), trained on open web text
-([FineWeb-Edu](https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu)) with Google's 262k-vocab
-[Gemma 4 tokenizer](https://huggingface.co/google/gemma-4-E2B), and exported to a GGUF file loadable
-in Ollama or `llama.cpp`.
+attention interleave, per-layer embeddings, top-k MoE routing), trained on [FineWeb-Edu][fineweb]
+with Google's 262k-vocab [Gemma 4 tokenizer][tokenizer], and exported to a GGUF file loadable in
+Ollama or `llama.cpp`.
 
 ---
 
 ## Quick start
 
-Six commands from clone to a model loaded in Ollama. All local, no cloud. See
-[QUICKSTART.md](QUICKSTART.md) for the walk-through.
+Six commands from clone to a model loaded in Ollama. All local, no cloud. See the
+[quickstart][quickstart] for the walk-through.
 
 ```bash
 git clone https://github.com/mjpitz/pumice.git && cd pumice
@@ -38,7 +42,7 @@ uv run pumice ollama --gguf "$(pwd)/.tmp/pumice-tiny.gguf" --name pumice-tiny --
 ollama run pumice-tiny
 ```
 
-For an actually-trained model on real data + real hardware, see [WALKTHROUGH.md](WALKTHROUGH.md).
+For a model trained on real data and real hardware, see the [walkthrough][walkthrough].
 
 ---
 
@@ -71,10 +75,9 @@ pumice gguf         # convert pretrained/ → GGUF (optionally quantized)
 pumice ollama       # side-load a GGUF into Ollama
 ```
 
-`pumice train --remote s3://bucket/prefix` and `--remote hf://user/repo` wire checkpoint offload to
-S3 or the HuggingFace Hub respectively, so training survives spot-instance preemption. The train
-loop installs a SIGTERM handler that finishes the current step, saves a checkpoint, and exits
-cleanly within RunPod's 30 s grace window.
+Both `--remote s3://bucket/prefix` and `--remote hf://user/repo` offload checkpoints off-node so
+training survives spot-instance preemption. The training loop installs a SIGTERM handler that
+finishes the current step, saves a checkpoint, and exits cleanly within RunPod's 30 s grace window.
 
 ---
 
@@ -94,30 +97,30 @@ cleanly within RunPod's 30 s grace window.
 | Export target        | GGUF via `llama.cpp` master (Gemma 4 support)                      |
 | Inference            | Ollama, `llama-cli`, or stock `transformers.from_pretrained`       |
 
-Full design rationale and resolved findings for every component live in [docs/plans/](docs/plans/).
-The strategic overview is in [docs/plans/000-kickoff.md](docs/plans/000-kickoff.md).
+Full design rationale for every component lives in the [plan docs][plans]; start with the [strategic
+kickoff][kickoff] for the overview.
 
 ---
 
 ## Documentation
 
-| Doc                              | Audience                                                  |
-| -------------------------------- | --------------------------------------------------------- |
-| [QUICKSTART.md](QUICKSTART.md)   | Just want to see the pipeline work — six commands, 10 min |
-| [WALKTHROUGH.md](WALKTHROUGH.md) | Want to actually pretrain a model — seven-phase guide     |
-| [DEVELOPMENT.md](DEVELOPMENT.md) | Hacking on pumice itself — dev loop + test coverage       |
-| [docs/plans/](docs/plans/)       | Why we made each decision — per-plan rationale + findings |
-| [docs/designs/](docs/designs/)   | Original architectural proposal (historical)              |
+| Doc                           | Audience                                                  |
+| ----------------------------- | --------------------------------------------------------- |
+| [QUICKSTART.md][quickstart]   | Just want to see the pipeline work — six commands, 10 min |
+| [WALKTHROUGH.md][walkthrough] | Want to pretrain a model for real — seven-phase guide     |
+| [DEVELOPMENT.md][development] | Hacking on pumice itself — dev loop + test coverage       |
+| [docs/plans/][plans]          | Why we made each decision — per-plan rationale + findings |
+| [docs/designs/][designs]      | Original architectural proposal (historical)              |
 
 ---
 
 ## Status
 
-Everything implementable without spending money is landed and tested. 65 tests cover config, data
+Everything that doesn't require a cloud budget is complete and tested. 65 tests cover config, data
 pipeline, training loop, checkpointing, DDP + SIGTERM, cost estimator, export, GGUF conversion, and
-Ollama install. The full `tiny` pipeline has been end-to-end verified on an M2 Max. The
-`2b`-and-above cloud training path has implemented but not yet executed — see
-[docs/plans/008-cloud-training.md](docs/plans/008-cloud-training.md) for the budget-gate + runbook.
+Ollama install. The full `tiny` pipeline has been run end-to-end on an M2 Max. The `2b`-and-above
+cloud training path has been implemented but not yet executed; the budget gate and next steps are in
+the [cloud training runbook][cloud-plan].
 
 ```bash
 uv run pytest -q    # 65 passed
@@ -127,7 +130,7 @@ uv run pytest -q    # 65 passed
 
 ## Requirements
 
-- Python 3.14+, [`uv`](https://docs.astral.sh/uv/)
+- Python 3.14+, [`uv`][uv]
 - `pnpm` + Node (for the prettier/husky pre-commit chain)
 - `git`, `ollama` (for the quickstart)
 - For cloud training: Linux + CUDA; a RunPod/Lambda/AWS account
@@ -139,3 +142,14 @@ uv run pytest -q    # 65 passed
 Apache 2.0. Pumice uses Gemma 4 architecture + tokenizer (Apache 2.0, Google) and FineWeb-Edu
 (Apache 2.0, HuggingFace). All components in the pipeline are open-source and auditable; no
 component requires a login, licence click-through, or paid API.
+
+[fineweb]: https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu
+[tokenizer]: https://huggingface.co/google/gemma-4-E2B
+[uv]: https://docs.astral.sh/uv/
+[quickstart]: QUICKSTART.md
+[walkthrough]: WALKTHROUGH.md
+[development]: DEVELOPMENT.md
+[plans]: docs/plans/
+[designs]: docs/designs/
+[kickoff]: docs/plans/000-kickoff.md
+[cloud-plan]: docs/plans/008-cloud-training.md
